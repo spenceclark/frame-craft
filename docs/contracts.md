@@ -116,6 +116,7 @@ ns.FrameCraftLibrary = {
   },
   functions = { Upper = { params = { <prop>... }, returns = <schema> } },   -- custom functions
   actions   = { CopyToClipboard = { params = { <prop>... } } },             -- custom actions
+  tools     = { items = { name = "items", args = { <prop>... } } },        -- query catalog (optional)
 }
 ```
 
@@ -156,6 +157,7 @@ local session = OpenUI.new({
                 maxEvalSteps = 50000 },                    -- optional, these are the defaults
   state     = { ["$name"] = value },                       -- initial values for declared state, optional
   functions = { Upper = function(args) return ... end },   -- custom function implementations, optional
+  queries   = true,                                        -- extension: the host runs queries, optional
   onUpdate  = function(result) end,                        -- after append/finish when anything changed
 })
 session:append(chunk)             -- any byte boundary, any size
@@ -164,6 +166,8 @@ session:getResult()               -- see below; valid after every call
 session:getDiagnostics()          -- same list as result.errors
 session:getSource()
 session:setState(name, value)     -- host writes a state variable; the next result re-evaluates
+session:setQueryResult(name, v)   -- extension (queries = true): the latest result of query statement
+                                  -- `name`, as OpenUI values; nil forgets it and the defaults return
 session:dispose()
 
 OpenUI.parse(source, library, opts)   -- batch: new + append + finish, returns result
@@ -172,6 +176,8 @@ OpenUI.serialize(result, library)     -- result back to OpenUI Lang text (entry 
 OpenUI.merge(current, patch)          -- edit merge of two programs (language.md section 7)
 OpenUI.validateRules(rules, value)    -- form validation rules; OpenUI.Regex.test backs `pattern`
 OpenUI.isNode(v) / isAction(v) / isBinding(v) / isObject(v)
+OpenUI.fromLua(v)                     -- host data to OpenUI values: 1..n tables become arrays, other
+                                      -- tables objects (string keys), nil/NaN/functions null
 ```
 
 Result (fields are always present unless marked optional):
@@ -179,8 +185,8 @@ Result (fields are always present unless marked optional):
 ```lua
 result = {
   root       = node or nil,       -- nil when nothing renders
-  errors     = { { source = "parser", code = "missing-required", statementId = "ore", component = "ItemTracker",
-                   path = "/goal", message = "...", hint = "...", severity = "warning" (optional),
+  errors     = { { source = "parser", code = "missing-required", statementId = "ore", component = "ProgressBar",
+                   path = "/maximum", message = "...", hint = "...", severity = "warning" (optional),
                    line = 3, col = 7 (optional) } },
   unresolved = { "name", ... },   -- sorted
   orphans    = { "name", ... },   -- sorted
@@ -190,7 +196,11 @@ result = {
   finished   = false,             -- finish() was called
   fatal      = false,             -- a fatal error: nothing renders
   nodeCount  = 0,
-  unsupported = { ... },          -- Query and Mutation statements: parsed, never run
+  unsupported = { ... },          -- Mutation statements, and Query statements when the library has
+                                  -- no `tools`: parsed, never run
+  queries    = { { statementId = "items", tool = "items", args = { itemIds = { 3858 } },
+                   refreshSeconds = 30 (optional) } },     -- only when the library has `tools`; filled
+                                  -- once the stream has finished, valid queries only
 }
 node = {
   type        = "Panel",
@@ -211,6 +221,17 @@ held until `finish()`, which evaluates once more. `invalid-statement` (FrameCraf
 fatal) marks a statement with no usable expression. Upstream error codes and recovery rules are in
 language.md section 8. `error.line` and `error.col` refer to the prepared program text (after code
 fence and marker stripping), not to the raw model response.
+
+Queries (FrameCraft extension of language.md section 6.1). When the library declares `tools`, each
+`Query(tool, args, defaults, refreshSeconds?)` statement is checked: an unknown tool is
+`tool-not-found` (the hint lists the tools), and the arguments object is checked against the tool's
+`args` like component props (`missing-required`, `type-mismatch`, `unknown-prop`, path `args/<name>`).
+These are errors, so the program is not deployable. The session never fetches anything: once the
+stream has finished, `result.queries` lists the valid queries with their evaluated arguments, and the
+host hands results back with `setQueryResult`. A reference to a query reads its latest result, else
+its defaults. When results push the program over an evaluation limit, the session retries with every
+list cut (halved, up to eight times), adds a `data-truncated` warning, and does not make that limit
+failure sticky: the next, smaller result renders again.
 
 Streaming cost: scanning and parsing are incremental, evaluation re-runs when a result is read after
 the parse state changed. A pending statement larger than 4096 bytes is re-read only after it grew by
@@ -272,10 +293,10 @@ toolkit:setRootProps(root, { title = "..." })
 toolkit:setRootSize(root, width, height)      -- content size decided by layout
 toolkit:destroyRoot(root)
 
-toolkit:create(root, kind, key) -> widget     -- kind: "text" | "bar" | "check" | "icon" | "rect"; key = node path plus a role suffix
+toolkit:create(root, kind, key) -> widget     -- kind: "text" | "bar" | "check" | "icon" | "rect" | "timer" | "unitbar" | "slider"; key = node path plus a role suffix
 toolkit:setProps(widget, props)               -- complete prop table for that kind, see below
 toolkit:setRect(widget, x, y, w, h)
-toolkit:on(widget, event, fn)                 -- "toggle" (check): fn(checked); "click"
+toolkit:on(widget, event, fn)                 -- "toggle" (check): fn(checked); "click"; "change" (slider): fn(number), once per drag, on release
 toolkit:release(widget)                       -- hide, clear anchors and scripts, return to pool
 
 toolkit:measureText(text, size, maxWidth) -> width, height    -- maxWidth nil means single line
@@ -289,7 +310,7 @@ Widget props (colors are `{ r, g, b, a }` in 0..1, already validated; `nil` mean
 | `text` | `text`, `size`, `color`, `align` (`"left" | "center" | "right"`), `wrap` (boolean) |
 | `bar` | `value`, `max`, `color`, `text` (overlay label, optional) |
 | `check` | `label`, `checked` |
-| `icon` | `texture` (allowlisted name: `question`, `gold`, `silver`, `copper`, `bag`, `check`; anything else draws `question`) or `itemId`, `size` |
+| `icon` | `texture` (allowlisted name: `question`, `gold`, `silver`, `copper`, `bag`, `check`; anything else draws `question`) or `itemId`, `size`, optional `timer` (a timer key, as for `timer` widgets: the game draws its cooldown swipe and countdown on the icon) |
 | `rect` | `color` (flat background or divider) |
 
 The renderer never destroys and recreates widgets for a node whose path and kind are unchanged.
@@ -302,7 +323,26 @@ cannot start a WoW UI escape sequence (color, texture or hyperlink codes).
 data:get(topic, arg) -> value or nil          -- plain values only; nil means unknown or unavailable (never 0)
 data:subscribe(topic, arg, fn) -> token       -- fn() when the value may have changed
 data:unsubscribe(token)
+data:query(tool, args) -> table or nil        -- one run of a catalog query (library-spec.json "tools")
+data:watch(tool, args, fn, refreshSeconds) -> token   -- fn() when the result may have changed;
+                                              -- refreshSeconds (at least 1) adds a timer; unsubscribe ends it
 ```
+
+Queries are how panels read the game (library 2.3.0). The renderer runs a data source's queries when
+it has both `query` and `watch`: after the stream finishes it calls `query` for every entry of
+`result.queries`, passes the result through `OpenUI.fromLua` to `session:setQueryResult`, and runs it
+again on the next frame after `fn()` fired (many firings, one run). A result equal to the last one
+(deep compare) does not repaint, so `query` must build fresh tables every call. `nil` means unknown:
+the last result stays, or the defaults before the first one. A query that raises is reported once
+through `onError` and reads as unknown. The renderer unsubscribes every watch on `destroy` and when a
+query leaves the program or its arguments change.
+
+The game side (`addon/FrameCraft/queries.lua`) builds every row field by field from guarded reads, so
+no secret value or API table reaches a panel, and keeps results within the library's limits: names
+are never null, text is cut to 80 bytes, every maximum is at least 1, lists stop at 40 rows. Studio's
+`MockData` answers the same queries from a fixture; money, bags and item counts can be poked.
+
+The topics below are the v1 interface, kept for hosts; no component of library 2.3.0 reads them.
 
 | topic | arg | value |
 |---|---|---|
@@ -312,8 +352,42 @@ data:unsubscribe(token)
 | `profession` (P1) | name | `{ level = n, max = n }` |
 | `reputation` (P1) | factionId | `{ name = s, value = n, max = n, standing = s }` |
 
-Opaque (secret) game values never go through `data:get`. P1 bindings that need them will add a toolkit
-call that binds a native widget straight to the API. Not in v1.
+Opaque (secret) game values never go through `data:get` or a query result. A query row that has a
+time the game may hide carries a plain timer key instead (`timer = "cooldown:853"`). The `Timer`
+component passes the key to a `timer` widget; the native toolkit asks `Addon.Timers.read(key)` for
+`{ status = "running" | "ready" | "unknown", duration, remaining, total, fill }` and hands the game's
+duration object straight to `StatusBar:SetTimerDuration` and its remaining seconds to
+`FontString:SetFormattedText`, both of which take secrets (spec section 7; FatCooldowns `TRICKS.md`).
+`remaining` and `total` are plain or nil. A shared 0.1 s ticker refreshes live timers; nothing in
+the view, the props or a log ever holds the duration object. Studio's preview toolkit reads the
+same state from `MockData:timer(key)` with plain numbers and draws a bar.
+
+Health and power work the same way. Query results carry no health or power numbers; the `UnitBar`
+component passes a key such as `"health:party1"` to a `unitbar` widget, and the native toolkit asks
+`Addon.Timers.readUnit(key)` for `{ status = "known", value, max }` (either may be secret; only
+listed unit tokens are accepted) and hands them to `SetMinMaxValues`, `SetValue` and
+`SetFormattedText("%d / %d")`. Plain values are written as `3,420 / 4,211`. Studio reads
+`MockData:unit(key)`. A query whose plain fields the client hides (`stats`) returns nil, so the
+panel keeps its last result rather than a wrong 0.
+
+Library 2.3.0 adds two widget props and one kind. An `icon` widget with `portrait = "<unit>"` asks
+the client to draw that unit's portrait (`SetPortraitTexture`; units as for `readUnit`, anything
+else falls back to `player`) and redraws it every 2 seconds; the preview shows a labelled
+placeholder. A `slider` widget takes `{ value, min, max, step }` (step 0 means free) and reports
+`"change"` with the new number once the drag ends; the toolkit's own `SetValue` never reports. The
+`Slider` component sends that number to `view:setState(name, value)` when its value is bound to a
+state variable (`$goal`); the renderer stores it in `store.state[name]`, calls
+`session:setState` and re-evaluates, and a new renderer created with the same store starts from
+the saved values. `Tabs` keeps its choice in `view:state(inst).selected` and marks the state of
+hidden pages as kept so it is not pruned.
+
+Aura rows carry `timer = "aura:<unit>:<auraInstanceID>"`. `Timers.read` answers it from
+`C_UnitAuras.GetAuraDuration` (the bar drains: `fill = false`), with plain `remaining` and
+`total` from `GetAuraDataByAuraInstanceID` when readable; an aura whose plain duration is 0 reads
+`{ status = "steady" }` (a full bar, no text), and one that is gone reads `unknown`. The `items`
+query also takes `names`: each is matched, case-insensitively, against the item links in the bags,
+then against the client's item cache (`C_Item.GetItemInfoInstant`); an unmatched name gives
+`{ itemId = 0, name = <as asked>, count = 0 }`, never a guessed item.
 
 ## 6. Deployed file and addon manifest
 
@@ -324,7 +398,7 @@ call that binds a native widget straight to the API. Not in v1.
 local _, ns = ...
 ns.generated = {
     schemaVersion = 1,
-    libraryVersion = "1.0.0",
+    libraryVersion = "2.3.0",
     revision = "20261218T141500Z-3f9a1c2e",
     panels = {
         { id = "uuid", title = "Gathering", source = "root = Panel(...)\n..." },
@@ -340,7 +414,7 @@ ns.generated = {
 ## Version: 0.1.0
 ## SavedVariables: FrameCraftDB, FrameCraftProbe
 ## X-FrameCraft-Schema: 1
-## X-FrameCraft-Library: 1.0.0
+## X-FrameCraft-Library: 2.3.0
 ```
 
 A valid deployment target is a directory named `FrameCraft` that contains `FrameCraft.toc` with a
@@ -398,8 +472,8 @@ Endpoints (JSON; errors are `{"error": {"code": "...", "message": "...", "detail
 | `GET /api/panels` | | `{"panels": [Panel]}` |
 | `GET /api/panels/{id}` | | `Panel` |
 | `POST /api/panels/{id}/duplicate` | | `Panel` (201, starts disabled) |
-| `POST /api/panels` | `{"title", "source", "enabled": bool}` | `Panel` (201); 422 with diagnostics when invalid |
-| `PUT /api/panels/{id}` | any of `title`, `source`, `enabled` | `Panel` |
+| `POST /api/panels` | `{"title", "source", "enabled": bool, "prompt": str (optional, default "")}` | `Panel` (201); 422 with diagnostics when invalid |
+| `PUT /api/panels/{id}` | any of `title`, `source`, `enabled`, `prompt` | `Panel` |
 | `DELETE /api/panels/{id}` | | 204 |
 | `GET /api/deployment` | | `DeploymentStatus` |
 | `POST /api/deployment/target` | `{"path"}` | `DeploymentStatus` |
@@ -408,12 +482,17 @@ Endpoints (JSON; errors are `{"error": {"code": "...", "message": "...", "detail
 
 ```
 Panel            = {"id", "title", "source", "enabled", "created_at", "updated_at",
-                    "status": "draft" | "deployed" | "modified"}
+                    "status": "draft" | "deployed" | "modified", "prompt": str}
 DeploymentStatus = {"target": {"path", "valid", "message"} | null, "deployed_revision": str | null,
                     "deployed_at": str | null, "pending_changes": bool, "can_rollback": bool,
                     "library_version": str}
 DeployResult     = {"revision", "target_path", "panel_count", "message": "Written. Type /reload in WoW."}
 ```
+
+`prompt` is the description the panel was generated from (trimmed, at most 4000 characters,
+`""` when unknown). Studio saves it with the panel and puts it back in the prompt box when the
+panel is loaded. It stays in Studio: it is not written to `Generated.lua` and changing it does not
+make a deployed panel `modified`. Panels saved before it existed read as `""`.
 
 Studio data lives in `config.data_dir()` (`FRAMECRAFT_DATA_DIR`, default `<repo>/.framecraft/`, git-ignored).
 

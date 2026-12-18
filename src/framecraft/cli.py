@@ -273,6 +273,21 @@ def _cmd_deploy(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_gamedata(args: argparse.Namespace) -> int:
+    from framecraft import gamedata
+
+    csv_dir = cast(Path, args.csv_dir)
+    data_dir = cast(Path | None, args.data_dir)
+    out = (data_dir or config.data_dir()) / gamedata.FILE_NAME
+    for name in ("ItemSparse.csv", "SpellName.csv"):
+        if not (csv_dir / name).is_file():
+            _emit(f"error: {csv_dir / name} not found (see README, Game names)", error=True)
+            return EXIT_FAILURE
+    data = gamedata.build(csv_dir, out, cast(str, args.build))
+    _emit(f"wrote {out}: {len(data.items)} item names, {len(data.spells)} spell names")
+    return EXIT_OK
+
+
 def _cmd_rollback(args: argparse.Namespace) -> int:
     _print_result(_service(args).rollback())
     return EXIT_OK
@@ -327,6 +342,13 @@ def _parser() -> argparse.ArgumentParser:
 
     status = commands.add_parser("status", help="show the target, deployed revision and panels")
     status.set_defaults(handler=_cmd_status)
+
+    names = commands.add_parser(
+        "gamedata", help="build the game-names file from the client's ItemSparse/SpellName CSVs"
+    )
+    names.add_argument("csv_dir", type=Path, help="folder with ItemSparse.csv and SpellName.csv")
+    names.add_argument("--build", default="", help="client build the CSVs came from")
+    names.set_defaults(handler=_cmd_gamedata)
     return parser
 
 

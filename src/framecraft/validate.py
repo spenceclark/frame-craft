@@ -105,6 +105,7 @@ def validate_source(source: str) -> ValidationReport:
         )
         options = host.to_lua({})
         options["limits"] = limits
+        options["functions"] = host.ns["FrameCraft"]["Functions"]
         result = host.call("OpenUI.parse", source, library, options)
         deployable = host.call("FrameCraft.isDeployable", result)
         raw = host.to_python(result)

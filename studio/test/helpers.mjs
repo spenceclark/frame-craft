@@ -76,7 +76,7 @@ export class RecordingSurface {
         this.live = new Map();
         /** @type {Map<number, any>} */
         this.roots = new Map();
-        for (const name of ["setRootTitle", "setRootSize", "setText", "setBar", "setCheck", "setIcon", "setRectColor", "place", "listen"]) {
+        for (const name of ["setRootTitle", "setRootSize", "setText", "setBar", "setCheck", "setIcon", "setRectColor", "setSlider", "place", "listen"]) {
             this[name] = (id, ...args) => {
                 this.calls.push([name, id, ...args]);
                 const target = this.live.get(id) ?? this.roots.get(id);

@@ -86,13 +86,13 @@ Illustrative generated file (the actual writer uses deterministic, safely escape
 local _, ns = ...
 ns.generated = {
     schemaVersion = 1,
-    libraryVersion = "1.0",
+    libraryVersion = "2.3.0",
     revision = "local-deployment-id",
     panels = {
         {
             id = "gathering-dashboard",
             title = "Gathering",
-            source = "root = Panel(\"Gathering\", [gold, bags])\ngold = GoldBalance()\nbags = BagCapacity()",
+            source = "root = Panel(\"Gathering\", [gold])\ngold = Text(@Money(cash.copper))\ncash = Query(\"money\", {}, {copper: 0})",
         },
     },
 }
@@ -181,34 +181,41 @@ Exact signatures are initial design choices. Validate argument types, dimensions
 | P0 | Panel | Panel(title: string, children: component[], width?: number); root |
 | P0 | Column | Column(children: component[], gap?: number) |
 | P0 | Row | Row(children: component[], gap?: number) |
-| P0 | Text | Text(content: string, size?: number, color?: string) |
-| P0 | ProgressBar | ProgressBar(label: string, value: number, maximum: number, color?: string) |
+| P0 | Text | Text(content: string, size?: number, color?: string, icon?: number) |
+| P0 | ProgressBar | ProgressBar(label: string, value: number, maximum: number, color?: string, icon?: number) |
 | P0 | Checklist | Checklist(title: string, items: string[]); local check state |
-| P0 | GoldBalance | GoldBalance(label?: string); current character |
-| P0 | BagCapacity | BagCapacity(label?: string); occupied/total slots |
-| P0 | ItemTracker | ItemTracker(itemId: number, goal: number); local owned count |
-| P1 | ProfessionProgress | ProfessionProgress(name: string); skill level where available |
-| P1 | ReputationBar | ReputationBar(factionId: number) |
-| P1 | CharacterPortrait | CharacterPortrait(size?: number) |
-| P1 | PowerBar | PowerBar(unit: enum, power: enum, color?: string); approved display only |
-| P1 | CooldownIcon | CooldownIcon(spell: string); approved native duration display only |
-| P1 | Image/Icon | Icon(atlas: string, size?: number); allowlisted game texture/atlas |
-| P1 | Grid / Tabs / Slider | General native display/layout or safe local controls |
+| ~~P0~~ | ~~GoldBalance, BagCapacity, ItemTracker~~ | Retired in library 2.0.0: replaced by the `money`, `bags` and `items` queries below |
+| ~~P1~~ | ~~ProfessionProgress, ReputationBar~~ | Replaced by the `professions` and `reputations` queries below |
+| P1 | CharacterPortrait | Built in library 2.3.0 as CharacterPortrait(unit?: string, size?: number) |
+| P1 | PowerBar | Built in library 2.2.0 as UnitBar(label, unit, kind?, color?, icon?) |
+| P1 | CooldownIcon | Built in library 2.1.0 as Timer(label, timer, color?, icon?) over `cooldowns` rows |
+| P1 | Image/Icon | Built in library 2.3.0 as Icon(icon?: number, size?: number, label?: string): a game icon id from a query row |
+| P1 | Grid / Tabs / Slider | Built in library 2.3.0: Grid(children, columns?, gap?), Tabs(tabs, children), Slider(label, $state, min, max, step?) writing a state variable |
 
 Do not expose free-form secure button definitions, macrotext, scripts, arbitrary frame paths, custom native API names or expressions over opaque combat values. Future secure actions would require explicitly trusted, locally configured templates and real player input, and are out of MVP scope.
+
+Live game data (library 2.0.0) comes from read-only queries, not from components. The catalog is
+`tools` in `library/library-spec.json`, 22 queries: `player`, `money`, `bags`, `items`, `professions`, `skills`, `reputations`, `quests`, `durability`, `equipment`, `currencies`, `auras`, `cooldowns`, `group`, `lockouts`, `location`, `time`, `stats`, `pvp`, `friends`, `pet` and `mail`. A program declares
+`name = Query("tool", {args}, {defaults}, refreshSeconds?)` and reads the result's fields in
+expressions and `@Each`; `@Money`, `@Duration` and `@Percent` format values. The game re-runs a
+query when its events fire (and on its refresh timer, at least 1 second); the addon builds every
+row from guarded reads and keeps it within the library's limits. Contracts: `docs/contracts.md`
+sections 4 and 5.2.
 
 Example complete program:
 
 ```text
 root = Panel("Gathering dashboard", [overview, materials, goals], 320)
-overview = Row([gold, bags])
-gold = GoldBalance("Gold")
-bags = BagCapacity("Bags")
-materials = Column([heading, ore, stone])
+overview = Row([gold, bagSpace])
+gold = Text("Gold: " + @Money(money.copper), 12, "gold")
+bagSpace = ProgressBar("Bags", bags.used, bags.total)
+materials = Column([heading, tracked])
 heading = Text("Materials", 16)
-ore = ItemTracker(3858, 50)
-stone = ItemTracker(7912, 20)
+tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, i.count >= 50 ? "green" : "blue", i.icon)))
 goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])
+money = Query("money", {}, {copper: 0})
+bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})
+items = Query("items", {itemIds: [3858, 7912]}, {rows: []})
 ```
 
 Verify item IDs and availability in Forever. Mock names for preview fixtures should be clearly labelled.

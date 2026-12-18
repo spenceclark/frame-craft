@@ -15,18 +15,18 @@ end
 local function gathering(withStone)
     local materials = {
         node("Text", "root/c3/c1", { content = "Materials", size = 16, color = "gold" }, "heading"),
-        node("ItemTracker", "root/c3/c2", { itemId = 3858, goal = 50 }, "ore"),
+        node("ProgressBar", "root/c3/c2", { label = "Mithril Ore", value = 12, maximum = 50, icon = 134579 }, "ore"),
     }
     if withStone then
-        materials[#materials + 1] = node("ItemTracker", "root/c3/c3", { itemId = 7912, goal = 20 }, "stone")
+        materials[#materials + 1] = node("ProgressBar", "root/c3/c3", { label = "Solid Stone", value = 0, maximum = 20 }, "stone")
     end
     return node("Panel", "root", {
         title = "Gathering dashboard",
         width = 320,
         children = {
             node("Row", "root/c1", { children = {
-                node("GoldBalance", "root/c1/c1", { label = "Gold" }, "gold"),
-                node("BagCapacity", "root/c1/c2", { label = "Bags" }, "bags"),
+                node("Text", "root/c1/c1", { content = "Gold: 123g 45s 67c", color = "gold" }, "gold"),
+                node("ProgressBar", "root/c1/c2", { label = "Bags", value = 20, maximum = 30 }, "bags"),
             } }, "overview"),
             node("Column", "root/c3", { children = materials }, "materials"),
             node("ProgressBar", "root/c5", { label = "Rep grind", value = 30, maximum = 120 }, "grind"),
@@ -117,11 +117,19 @@ T.test("the view draws the gathering dashboard through the native toolkit", func
     T.ok(root.content.height > 100)
     T.eq(root.frame.height, root.content.height + Addon.NativeToolkit.THEME.titleHeight)
 
-    for _, text in ipairs({ "Gold", "123g 45s 67c", "Bags", "20 / 30", "Materials", "Mithril Ore",
-        "12 / 50", "Item 7912", "0 / 20", "Rep grind", "30 / 120", "Tonight" }) do
+    for _, text in ipairs({ "Gold: 123g 45s 67c", "Bags", "20 / 30", "Materials", "Mithril Ore",
+        "12 / 50", "Solid Stone", "0 / 20", "Rep grind", "30 / 120", "Tonight" }) do
         T.ok(hasText(toolkit, text), "shows '" .. text .. "'")
     end
-    T.eq(textWidget(toolkit, "123g 45s 67c").fontString.justifyH, "RIGHT")
+    T.eq(textWidget(toolkit, "20 / 30").fontString.justifyH, "RIGHT")
+    local icons = 0
+    for widget in pairs(toolkit:getRoot("p1").widgets) do
+        if widget.kind == "icon" then
+            icons = icons + 1
+            T.eq(widget.texture.texture, 134579, "a game file id reaches the texture")
+        end
+    end
+    T.eq(icons, 1)
     T.eq(textWidget(toolkit, "Materials").fontString.fontSize, 16)
     T.eq(textWidget(toolkit, "Materials").fontString.textColor, { 1, 0.82, 0, 1 },
         "named colour reaches the font string")
@@ -150,10 +158,56 @@ T.test("the view draws the gathering dashboard through the native toolkit", func
     end
 end)
 
-T.test("gold, bag and item changes update the same widgets in place", function()
-    local view, toolkit, data, errors = setup()
-    view:setTree(gathering(true), true)
+-- live data through the renderer ---------------------------------------------------------
+
+local GATHERING = table.concat({
+    'root = Panel("Gathering dashboard", [overview, materials], 320)',
+    'overview = Row([gold, bagSpace])',
+    'gold = Text("Gold: " + @Money(money.copper), 12, "gold")',
+    'bagSpace = ProgressBar("Bags", bags.used, bags.total)',
+    'materials = Column([heading, tracked])',
+    'heading = Text("Materials", 16)',
+    'tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, null, i.icon)))',
+    'money = Query("money", {}, {copper: 0})',
+    'bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})',
+    'items = Query("items", {itemIds: [3858, 7912]}, {rows: []})',
+    '',
+}, "\n")
+
+local renderers = {}
+
+local function live(source, store)
+    for i = 1, #renderers do renderers[i].panel:destroy() renderers[i].data:destroy() end
+    renderers = {}
+    W.reset()
+    local errors = {}
+    local report = function(where, err) errors[#errors + 1] = tostring(where) .. ": " .. tostring(err) end
+    local toolkit = Addon.NativeToolkit.new({ onError = report })
+    local data = Addon.NativeData.new({ onError = report })
+    local diagnostics
+    local panel = FC.Renderer.new({
+        panelId = "p1", title = "Fallback", toolkit = toolkit, data = data, store = store or {},
+        onError = function(message) errors[#errors + 1] = "view: " .. tostring(message) end,
+        onDiagnostics = function(result) diagnostics = result end,
+    })
+    renderers[1] = { panel = panel, data = data }
+    panel:setSource(source)
     W.advance(0)
+    return panel, toolkit, data, errors, function() return diagnostics end
+end
+
+T.test("queries fill the panel from the game when the program is complete", function()
+    local _, toolkit, _, errors, diagnostics = live(GATHERING)
+    T.eq(errors, {})
+    T.eq(diagnostics().errors, {})
+    for _, text in ipairs({ "Gold: 123g 45s 67c", "Bags", "20 / 30", "Mithril Ore", "12 / 50",
+        "Item 7912", "0 / 50" }) do
+        T.ok(hasText(toolkit, text), "shows '" .. text .. "'")
+    end
+end)
+
+T.test("gold, bag and item changes update the same widgets in place", function()
+    local _, toolkit, data, errors = live(GATHERING)
     local before = widgetsByKey(toolkit)
     local framesBefore, regionsBefore = #W.frames, #W.regions
 
@@ -165,7 +219,7 @@ T.test("gold, bag and item changes update the same widgets in place", function()
     W.fire("PLAYER_MONEY")
     W.fire("BAG_UPDATE_DELAYED")
     W.fire("GET_ITEM_INFO_RECEIVED", 7912, true)
-    T.ok(hasText(toolkit, "123g 45s 67c"), "not before the debounce")
+    T.ok(hasText(toolkit, "Gold: 123g 45s 67c"), "not before the debounce")
     W.advance(0.5)
     T.eq(errors, {})
     T.eq(data.notifications, 1, "one debounced pass for the whole burst")
@@ -176,30 +230,119 @@ T.test("gold, bag and item changes update the same widgets in place", function()
     end
     T.eq(#W.frames, framesBefore, "no frame was created")
     T.eq(#W.regions, regionsBefore, "no texture or font string was created")
-    for _, text in ipairs({ "98,765g 43s 21c", "28 / 30", "50 / 50", "Solid Stone", "3 / 20" }) do
+    for _, text in ipairs({ "Gold: 98,765g 43s 21c", "28 / 30", "50 / 50", "Solid Stone", "3 / 50" }) do
         T.ok(hasText(toolkit, text), "now shows '" .. text .. "'")
     end
-    T.ok(not hasText(toolkit, "123g 45s 67c"))
     T.ok(not hasText(toolkit, "Item 7912"))
     T.eq(barUnder(toolkit, "28 / 30").frame.value, 28)
-    T.eq(barUnder(toolkit, "50 / 50").frame.value, 50)
 end)
 
-T.test("hidden or unavailable game values show as unknown, never as zero", function()
-    local view, toolkit = setup()
+T.test("secret or missing game values never reach a widget; the defaults stay", function()
+    W.reset()
+    local _, toolkit, _, errors, diagnostics = live(GATHERING)
     W.game.money = W.secret()
     W.game.bags[1].free = W.secret()
     W.game.items[3858].count = W.secret()
-    view:setTree(gathering(false), true)
-    W.advance(0)
-    local unknown, bars = 0, 0
+    W.fire("PLAYER_MONEY")
+    W.fire("BAG_UPDATE_DELAYED")
+    W.advance(0.5)
+    T.eq(errors, {})
+    T.eq(diagnostics().errors, {})
+    T.ok(hasText(toolkit, "Gold: 123g 45s 67c"), "an unknown result keeps the last one")
+    T.ok(hasText(toolkit, "0 / 50"), "a hidden count reads 0, the item stays listed")
     for widget in pairs(toolkit:getRoot("p1").widgets) do
-        if widget.kind == "text" and widget.fontString.text == FC.Theme.unknown then unknown = unknown + 1 end
-        if widget.kind == "bar" and widget.frame.value == 0 then bars = bars + 1 end
+        if widget.kind == "text" then T.ok(not W.isSecret(widget.fontString.text)) end
     end
-    T.eq(unknown, 3, "gold, bags and the item count are all unknown")
-    T.ok(bars >= 2, "their bars are empty")
-    T.ok(not hasText(toolkit, "0c") and not hasText(toolkit, "0 / 50"), "never a made-up zero")
+end)
+
+T.test("a refresh interval runs the query on a timer of at least a second", function()
+    local panel, _, _, errors = live(table.concat({
+        'root = Panel("Money", [gold])',
+        'gold = Text("Gold: " + @Money(money.copper))',
+        'money = Query("money", {}, {copper: 0}, 0.1)',
+    }, "\n"))
+    T.eq(W.liveTickers(), 1)
+    W.game.money = 5
+    W.advance(0.5)
+    T.ok(not hasText(Addon.NativeToolkit and renderers[1].panel.toolkit, "Gold: 5c"), "not before a second")
+    W.advance(0.6)
+    T.ok(hasText(renderers[1].panel.toolkit, "Gold: 5c"))
+    T.eq(errors, {})
+    panel:destroy()
+    T.eq(W.liveTickers(), 0)
+end)
+
+T.test("every query of the catalog reads the stubbed client without errors", function()
+    W.reset()
+    local data = Addon.NativeData.new({ onError = function(where, err) error(where .. ": " .. tostring(err)) end })
+    local player = data:query("player", {})
+    T.eq(player, { name = "Stubadin", level = 45, class = "Paladin", race = "Dwarf", xp = 40886,
+        xpMax = 117500, rested = 4890 })
+    T.eq(data:query("money", {}), { copper = 1234567 })
+    T.eq(data:query("bags", {}), { used = 20, free = 10, total = 30, rows = {
+        { bag = 0, name = "Backpack", used = 6, total = 16 },
+        { bag = 1, name = "Linen Bag", used = 14, total = 14 } } })
+    T.eq(data:query("items", { itemIds = { 3858, 7912 } }).rows, {
+        { itemId = 3858, name = "Mithril Ore", icon = 134579, count = 12 },
+        { itemId = 7912, name = "Item 7912", icon = 135240, count = 0 },
+    })
+    T.eq(data:query("professions", {}).rows, {
+        { name = "Blacksmithing", icon = 136241, level = 198, max = 225, kind = "primary" },
+        { name = "Mining", icon = 136248, level = 227, max = 300, kind = "primary" },
+        { name = "First Aid", icon = 135966, level = 270, max = 300, kind = "secondary" },
+        { name = "Cooking", icon = 133971, level = 6, max = 75, kind = "secondary" },
+    })
+    local reps = data:query("reputations", {})
+    T.eq(reps.watched, "Stormwind")
+    T.eq(reps.rows[1], { factionId = 69, name = "Darnassus", group = "Alliance", standing = "Honored",
+        value = 3378, max = 12000, atWar = false })
+    T.eq(#reps.rows, 3, "headers are groups, not rows")
+    T.eq(reps.rows[3].group, "Other")
+    T.eq({ reps.rows[3].value, reps.rows[3].max }, { 999, 999 }, "exalted: max is never 0")
+    T.eq(reps.rows[3].standing, "Exalted")
+    local quests = data:query("quests", {})
+    T.eq(quests.count, 2)
+    T.eq(quests.rows[1], { questId = 261, title = "Down the Scarlet Path", level = 39, zone = "Desolace",
+        complete = false, objectives = { { text = "Scarlet Crusaders slain: 4/10", have = 4, need = 10, done = false } } })
+    T.eq(quests.rows[2].zone, "Feralas")
+    T.eq(quests.rows[2].complete, true)
+    local durability = data:query("durability", {})
+    T.eq(durability.lowestPercent, 62)
+    T.eq(durability.rows[3], { slot = "Hands", current = 28, max = 45, percent = 62 })
+    T.eq(data:query("skills", {}), { defense = 229, rows = {
+        { skillId = 594, name = "Holy", group = "Class Skills", rank = 1, bonus = 0, max = 1 },
+        { skillId = 160, name = "Maces", group = "Weapon Skills", rank = 212, bonus = 5, max = 225 },
+        { skillId = 172, name = "Two-Handed Swords", group = "Weapon Skills", rank = 178, bonus = 0,
+            max = 225 },
+        { skillId = 95, name = "Defense", group = "Weapon Skills", rank = 225, bonus = 4, max = 225 },
+        { skillId = 98, name = "Language: Common", group = "Languages", rank = 300, bonus = 0,
+            max = 300 },
+    } })
+    T.eq(data:query("nope", {}), nil)
+end)
+
+T.test("queries guarantee what the components need: names, maximums of at least 1, short text", function()
+    W.reset()
+    local data = Addon.NativeData.new({})
+    W.game.player.xpMax = 0                         -- level cap
+    W.game.player.name = function() return W.secret() end
+    W.game.professions[6].level = function() return W.secret() end
+    W.game.questLog[2].title = string.rep("x", 200)
+    W.game.durability[1] = { function() return W.secret() end, 70 }
+    local player = data:query("player", {})
+    T.eq(player.xpMax, 1)
+    T.eq(player.name, "Unknown")
+    T.eq(data:query("professions", {}).rows[1].level, 0)
+    T.eq(#data:query("quests", {}).rows[1].title, 80)
+    T.eq(#data:query("durability", {}).rows, 3, "a hidden slot is left out")
+    -- A skill with no name or maximum still gives a usable row; no defense reads as null.
+    W.game.skills[4] = { id = 160, name = function() return W.secret() end, rank = 5, max = 0 }
+    W.game.defense = {}
+    local skills = data:query("skills", {})
+    T.eq(skills.defense, nil)
+    T.eq(#skills.rows, 4, "a skill without a readable name is left out")
+    W.game.skills[4] = { name = "Maces", rank = 5, max = 0 }
+    T.eq(data:query("skills", {}).rows[2].max, 1)
 end)
 
 T.test("ticking a checklist item writes nested state into the store and survives a reload", function()
@@ -262,13 +405,11 @@ T.test("removed nodes release their widgets to the pool and added nodes reuse th
     T.ok(barUnder(toolkit, "0 / 20") == stoneBar, "the pooled bar came back")
 end)
 
-T.test("destroying the view returns everything and stops listening to the game", function()
-    local view, toolkit, data = setup()
-    view:setTree(gathering(true), true)
-    W.advance(0)
+T.test("destroying the panel returns everything and stops listening to the game", function()
+    local panel, toolkit, data = live(GATHERING)
     T.ok(toolkit.liveWidgets > 10)
     T.ok(next(data.subs) ~= nil)
-    view:destroy()
+    panel:destroy()
     T.eq(toolkit.liveWidgets, 0)
     T.eq(toolkit:getRoot("p1"), nil)
     T.eq(next(data.subs), nil)

@@ -7,26 +7,33 @@ local MockToolkit, MockData = ns.Testing.MockToolkit, ns.Testing.MockData
 
 -- No guard on purpose: while the OpenUI runtime is missing this file must fail loudly.
 
+-- examples/gathering.oui
 local SOURCE = table.concat({
     'root = Panel("Gathering dashboard", [overview, materials, goals], 320)',
-    'overview = Row([gold, bags])',
-    'gold = GoldBalance("Gold")',
-    'bags = BagCapacity("Bags")',
-    'materials = Column([heading, ore, stone])',
-    'heading = Text("Materials", 16, "gold")',
-    'ore = ItemTracker(3858, 50)',
-    'stone = ItemTracker(7912, 20)',
+    'overview = Row([gold, bagSpace])',
+    'gold = Text("Gold: " + @Money(money.copper), 12, "gold")',
+    'bagSpace = ProgressBar("Bags", bags.used, bags.total)',
+    'materials = Column([heading, tracked])',
+    'heading = Text("Materials", 16)',
+    'tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, i.count >= 50 ? "green" : "blue", i.icon)))',
     'goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])',
+    'money = Query("money", {}, {copper: 0})',
+    'bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})',
+    'items = Query("items", {itemIds: [3858, 7912]}, {rows: []})',
     '',
 }, "\n")
 
 local function setup(store)
     local toolkit = MockToolkit.new()
-    local data = MockData.new({
-        money = 1234567,
-        bags = { used = 40, total = 80 },
-        items = { [3858] = { count = 12, name = "Mithril Ore" }, [7912] = { count = 3, name = "Solid Stone" } },
-    })
+    local data = MockData.new({})
+    data.queries = {
+        money = { copper = 1234567 },
+        bags = { used = 40, free = 40, total = 80, rows = {} },
+        items = { rows = {
+            { itemId = 3858, name = "Mithril Ore", icon = 135232, count = 12 },
+            { itemId = 7912, name = "Solid Stone", icon = 135246, count = 3 },
+        } },
+    }
     local errors, last = {}, nil
     local panel = FC.Renderer.new({
         panelId = "p1", title = "Preview", toolkit = toolkit, data = data, store = store or {},
@@ -62,11 +69,17 @@ T.test("a deployed source renders in one chunk plus finish", function()
     T.eq(result.finished, true)
     T.eq(shot.title, "Gathering dashboard")
     T.eq(shot.width, 320)
-    local kinds = { text = 0, bar = 0, check = 0 }
+    local kinds = { text = 0, bar = 0, check = 0, icon = 0 }
     for _, w in pairs(shot.widgets) do kinds[w.kind] = kinds[w.kind] + 1 end
-    -- gold: 2 text; bags, ore, stone: 2 text + 1 bar each; heading: 1; checklist: title + 3 checks
-    T.eq(kinds, { text = 10, bar = 3, check = 3 })
+    -- gold: 1 text; bags: 2 text + 1 bar; ore, stone: 2 text + 1 bar + 1 icon each;
+    -- heading: 1; checklist: title + 3 checks
+    T.eq(kinds, { text = 9, bar = 3, check = 3, icon = 2 })
     T.eq(toolkit.released, 0)
+    local gold
+    for _, w in pairs(shot.widgets) do
+        if w.kind == "text" and string.find(w.props.text, "^Gold") then gold = w.props.text end
+    end
+    T.eq(gold, "Gold: 123g 45s 67c")
 end)
 
 T.test("widgets appear before the stream finishes and are never recreated", function()
@@ -154,7 +167,7 @@ T.test("ticks survive a redeploy under the same statement name", function()
     local edited = table.concat({
         'root = Panel("Gathering v2", [goals, gold])',
         'goals = Checklist("Tonight", ["Check mail", "Sell junk"])',
-        'gold = GoldBalance()',
+        'gold = Text("Gold")',
         '',
     }, "\n")
     local panel2, toolkit2 = setup(store)

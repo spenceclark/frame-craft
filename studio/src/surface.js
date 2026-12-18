@@ -17,6 +17,7 @@ const px = (/** @type {number} */ n) => `${n}px`;
  * @property {string} kind
  * @property {boolean} checked
  * @property {Set<string>} events
+ * @property {boolean} [dragging]
  */
 
 /**
@@ -42,7 +43,7 @@ export class DomSurface {
          * @type {Map<string, { left: number, top: number }>}
          */
         this.positions = new Map();
-        /** @type {(id: number, event: string, value?: boolean) => void} */
+        /** @type {(id: number, event: string, value?: boolean | number) => void} */
         this.onEvent = () => undefined;
         /** @type {Map<string, [number, number]>} */
         this.measureCache = new Map();
@@ -52,7 +53,7 @@ export class DomSurface {
         stage.appendChild(this.ruler);
     }
 
-    /** @param {(id: number, event: string, value?: boolean) => void} handler */
+    /** @param {(id: number, event: string, value?: boolean | number) => void} handler */
     setEventHandler(handler) {
         this.onEvent = handler;
     }
@@ -161,6 +162,11 @@ export class DomSurface {
             el.tabIndex = 0;
         } else if (kind === "icon") {
             el.textContent = "?";
+        } else if (kind === "slider") {
+            const input = this.doc.createElement("input");
+            input.type = "range";
+            input.className = "fc-slider-input";
+            el.append(input);
         }
         root.content.appendChild(el);
         this.widgets.set(id, { el, kind, checked: false, events: new Set() });
@@ -202,14 +208,37 @@ export class DomSurface {
         /** @type {HTMLElement} */ (w.el.lastElementChild).textContent = label;
     }
 
-    /** @param {number} id @param {string | null} texture @param {number | null} itemId @param {number | null} size */
-    setIcon(id, texture, itemId, size) {
+    /**
+     * @param {number} id @param {string | null} texture @param {number | null} itemId
+     * @param {number | null} size @param {string | null} [countdown] time left, drawn on the icon
+     */
+    setIcon(id, texture, itemId, size, countdown = null) {
         const w = this.widgets.get(id);
         if (!w) return;
         // The preview has no game art: an icon is a labelled placeholder.
         w.el.title = texture ?? (itemId !== null ? `item ${itemId}` : "icon");
         w.el.textContent = texture ? texture.slice(0, 1).toUpperCase() : "?";
         if (size !== null) w.el.style.fontSize = px(Math.max(8, size * 0.6));
+        w.el.classList.toggle("fc-icon-running", countdown !== null);
+        if (countdown !== null) {
+            const time = this.doc.createElement("span");
+            time.className = "fc-icon-time";
+            time.textContent = countdown;
+            if (size !== null) time.style.fontSize = px(Math.max(8, Math.min(16, Math.floor(size * 0.4))));
+            w.el.append(time);
+        }
+    }
+
+    /** @param {number} id @param {number} value @param {number} min @param {number} max @param {number} step */
+    setSlider(id, value, min, max, step) {
+        const w = this.widgets.get(id);
+        if (!w) return;
+        const input = /** @type {HTMLInputElement} */ (w.el.firstElementChild);
+        input.min = String(min);
+        input.max = String(max);
+        input.step = step > 0 ? String(step) : "any";
+        // While the pointer holds the thumb, a repaint must not move it back.
+        if (this.doc.activeElement !== input || !w.dragging) input.value = String(value);
     }
 
     /** @param {number} id @param {Color} color */
@@ -248,6 +277,14 @@ export class DomSurface {
             });
         } else if (event === "click") {
             w.el.addEventListener("click", () => this.onEvent(id, "click"));
+        } else if (event === "change") {
+            // "change" fires once the player lets go (or after a key press), not during a drag.
+            const input = /** @type {HTMLInputElement} */ (w.el.firstElementChild);
+            input.addEventListener("pointerdown", () => { w.dragging = true; });
+            input.addEventListener("change", () => {
+                w.dragging = false;
+                this.onEvent(id, "change", Number(input.value));
+            });
         }
     }
 

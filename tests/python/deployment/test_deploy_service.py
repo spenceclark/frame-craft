@@ -112,7 +112,7 @@ def test_rendered_file_has_the_contract_format() -> None:
         "local _, ns = ...\n"
         "ns.generated = {\n"
         "    schemaVersion = 1,\n"
-        '    libraryVersion = "1.0.0",\n'
+        '    libraryVersion = "2.3.0",\n'
         '    revision = "20261218T141500Z-3f9a1c2e",\n'
         "    panels = {\n"
         "        {\n"

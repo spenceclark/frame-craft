@@ -64,7 +64,7 @@ def test_example_renders_without_errors(path: Path) -> None:
         ('root = Panel("x", [missing])', None),
         ('root = Panel("x", [a])\na = Nope()', "unknown-component"),
         ('root = Panel("x", [a])\na = Text("hi", 12, "not-a-colour")', "type-mismatch"),
-        ('root = Panel("x", [a])\na = ItemTracker(3858)', "missing-required"),
+        ('root = Panel("x", [a])\na = ProgressBar("Ore", 3)', "missing-required"),
         ("x" * (config.MAX_SOURCE_BYTES + 1), "limit-exceeded"),
     ],
     ids=["empty", "incomplete", "unresolved", "unknown", "bad-colour", "missing-arg", "too-big"],

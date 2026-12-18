@@ -60,3 +60,35 @@ function MockData:set(topic, arg, value)
     end
     for i = 1, #pending do pending[i]() end
 end
+
+-- Queries (docs/contracts.md section 5.2). values.queries = { [tool] = value or function(args) }.
+-- runs[tool] counts calls; watchers are tokens in the same table as subscriptions.
+function MockData:query(tool, args)
+    self.queries = self.queries or {}
+    self.runs = self.runs or {}
+    self.runs[tool] = (self.runs[tool] or 0) + 1
+    self.lastArgs = self.lastArgs or {}
+    self.lastArgs[tool] = args
+    local source = self.queries[tool]
+    if type(source) == "function" then return source(args) end
+    return source
+end
+
+function MockData:watch(tool, args, fn, refreshSeconds)
+    self.nextToken = self.nextToken + 1
+    self.subs[self.nextToken] = { key = "query\0" .. tool, fn = fn, refreshSeconds = refreshSeconds }
+    self.active = self.active + 1
+    return self.nextToken
+end
+
+-- Change what a query returns and notify its watchers.
+function MockData:setQuery(tool, value)
+    self.queries = self.queries or {}
+    self.queries[tool] = value
+    local key = "query\0" .. tool
+    local pending = {}
+    for _, sub in pairs(self.subs) do
+        if sub.key == key then pending[#pending + 1] = sub.fn end
+    end
+    for i = 1, #pending do pending[i]() end
+end

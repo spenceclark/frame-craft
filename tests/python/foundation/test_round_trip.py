@@ -82,13 +82,19 @@ def test_deploy_then_reload_shows_every_enabled_panel(tmp_path: Path) -> None:
         panel: Any = service.create_panel(path.stem.title(), path.read_text(encoding="utf-8"))
         ids[path.stem] = str(panel["id"])
     first = service.deploy(config.LIBRARY_VERSION)
-    assert first.panel_count == 3
+    assert first.panel_count == 4
 
     windows, texts, errors, printed = _reload(addon_dir)
     assert errors == 0
-    assert windows == 3
+    assert windows == 4
     assert first.revision in printed
-    for expected in ("Gathering dashboard", "Raid night", "Before the pull", "At a glance"):
+    for expected in (
+        "Gathering dashboard",
+        "Raid night",
+        "Before the pull",
+        "Values update",
+        "Trade",
+    ):
         assert expected in texts
 
     # Disable one panel and redeploy: the next reload shows exactly the enabled set.
@@ -97,16 +103,16 @@ def test_deploy_then_reload_shows_every_enabled_panel(tmp_path: Path) -> None:
     assert second.revision != first.revision
     windows, texts, errors, printed = _reload(addon_dir)
     assert errors == 0
-    assert windows == 2
+    assert windows == 3
     assert second.revision in printed
-    assert "At a glance" not in texts
+    assert "Values update" not in texts
 
     # Rollback republishes the previous set through the same writer.
     service.rollback()
     windows, texts, errors, _ = _reload(addon_dir)
     assert errors == 0
-    assert windows == 3
-    assert "At a glance" in texts
+    assert windows == 4
+    assert "Values update" in texts
 
 
 def test_hostile_titles_and_text_stay_data_in_the_game_file(tmp_path: Path) -> None:

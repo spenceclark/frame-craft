@@ -53,11 +53,14 @@ end
 
 local PROGRAM = table.concat({
     'root = Panel("Gathering dashboard", [overview, ore, goals], 320)',
-    'overview = Row([gold, bags])',
-    'gold = GoldBalance("Gold")',
-    'bags = BagCapacity("Bags")',
-    'ore = ItemTracker(3858, 50)',
+    'overview = Row([gold, bagSpace])',
+    'gold = Text(@Money(money.copper), 12, "gold")',
+    'bagSpace = ProgressBar("Bags", bags.used, bags.total)',
+    'ore = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, null, i.icon)))',
     'goals = Checklist("Tonight", ["Visit trainer", "Check mail"])',
+    'money = Query("money", {}, {copper: 0})',
+    'bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})',
+    'items = Query("items", {itemIds: [3858]}, {rows: []})',
 }, "\n") .. "\n"
 
 T.test("ok and reason are exactly what FrameCraft.isDeployable says", function()

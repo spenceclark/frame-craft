@@ -549,6 +549,10 @@ EVAL.ref = function(ctx, node, path)
     if ctx.defaultsMode > 0 and kind == "query" then return NULL end
     local ast = stmt.ast
     if kind == "query" then
+        -- The host ran this query: its latest result (FrameCraft extension, see runQueries).
+        local results = ctx.queryResults
+        local stored = results and results[name]
+        if stored ~= nil then return stored end
         -- No query has returned yet: a reference reads the defaults (third argument).
         ast = ast.args[3]
         if not ast then return NULL end
@@ -1467,8 +1471,101 @@ local function countNodes(v, depth)
     return total
 end
 
+-- Query statements against the library's tools (FrameCraft extension, docs/contracts.md section
+-- 4). Only when the library declares tools: unknown tools and bad arguments are errors, and when
+-- the stream has ended each valid query is listed with its evaluated arguments, so a host can run
+-- it and hand the result back (Session:setQueryResult). Arguments that read state or another
+-- query's result are evaluated with the current values.
+local function checkQueries(ctx, stmts, order, result)
+    local tools = ctx.lib.tools
+    local list = {}
+    result.queries = list
+    for i = 1, #order do
+        local stmt = stmts[order[i]]
+        if stmt and stmt.kind == "query" and not stmt.pending then
+            local args = stmt.ast.args or {}
+            ctx.stmt = stmt
+            local toolNode = args[1]
+            local tool = toolNode and evalData(ctx, toolNode, stmt.name .. "~1") or NULL
+            local def = type(tool) == "string" and tools[tool] or nil
+            if not def then
+                report(ctx, "tool-not-found", toolNode or stmt.ast, {
+                    message = type(tool) == "string" and ('unknown query "' .. tool .. '"')
+                        or "the first argument of Query must be the query name as a string",
+                    hint = "Available queries: " .. concat(sortedKeys(tools), ", "),
+                    deferred = true,
+                })
+            else
+                local argNode = args[2]
+                local values = argNode and evalData(ctx, argNode, stmt.name .. "~2") or {}
+                local ok = true
+                if values == NULL then values = {} end
+                if not isObject(values) or isArray(values) then
+                    ok = false
+                    report(ctx, "type-mismatch", argNode, {
+                        path = "args",
+                        message = "the second argument of Query must be an object {...}",
+                        hint = "For example: " .. stmt.name .. ' = Query("' .. tool .. '", {}, {rows: []})',
+                        deferred = true,
+                    })
+                end
+                local params = def.args or {}
+                local known = {}
+                for j = 1, #params do
+                    local param = params[j]
+                    known[param.name] = true
+                    local v = ok and values[param.name] or nil
+                    if ok and (v == nil or v == NULL) then
+                        if param.required then
+                            ok = false
+                            report(ctx, "missing-required", argNode or stmt.ast, {
+                                path = "args/" .. param.name,
+                                message = 'query "' .. tool .. '" needs the argument "' .. param.name .. '"',
+                                deferred = true,
+                            })
+                        end
+                    elseif ok then
+                        local good, _, detail = matches(ctx, v, param.schema)
+                        if not good then
+                            ok = false
+                            report(ctx, "type-mismatch", argNode, {
+                                path = "args/" .. param.name,
+                                message = mismatchMessage("args/" .. param.name, param.schema, v, detail),
+                                deferred = true,
+                            })
+                        end
+                    end
+                end
+                if ok then
+                    for key in pairs(values) do
+                        if not known[key] then
+                            ok = false
+                            report(ctx, "unknown-prop", argNode, {
+                                path = "args/" .. tostring(key),
+                                message = 'query "' .. tool .. '" has no argument "' .. tostring(key) .. '"',
+                                deferred = true,
+                            })
+                        end
+                    end
+                end
+                local refresh = args[4] and evalData(ctx, args[4], stmt.name .. "~4") or NULL
+                if ok and ctx.final then
+                    list[#list + 1] = {
+                        statementId = stmt.name,
+                        tool = tool,
+                        args = values,
+                        refreshSeconds = type(refresh) == "number" and refresh or nil,
+                    }
+                end
+            end
+            ctx.stmt = nil
+        end
+    end
+end
+
 -- input: library, stmts (name -> statement), order (names, first occurrence order), final,
--- limits, functions, userState, text, incomplete, hasText, invalid (list of dropped statements).
+-- limits, functions, userState, text, incomplete, hasText, invalid (list of dropped statements),
+-- queryResults (statement name -> result value; only when the host runs queries).
 function Eval.run(input)
     local lib = input.library or {}
     local limits = input.limits or DEFAULT_LIMITS
@@ -1496,6 +1593,7 @@ function Eval.run(input)
         unstable = 0,
         defaultsMode = 0,
         defaultTainted = false,
+        queryResults = input.queryResults,
         nodeCount = 0,
         compDepth = 0,
         evalDepth = 0,
@@ -1561,11 +1659,13 @@ function Eval.run(input)
         if stmt and not an.reach[name] then walk(an, stmt.ast, nil) end
     end
 
-    -- Unsupported features are parsed and reported, never run (language.md section 10).
+    -- Unsupported features are parsed and reported, never run (language.md section 10). Queries
+    -- are supported when the library declares tools (checkQueries).
     local unsupported = result.unsupported
+    local queriesSupported = type(lib.tools) == "table"
     for i = 1, #order do
         local stmt = stmts[order[i]]
-        if stmt and (stmt.kind == "query" or stmt.kind == "mutation") then
+        if stmt and (stmt.kind == "mutation" or stmt.kind == "query" and not queriesSupported) then
             unsupported[#unsupported + 1] = {
                 feature = stmt.kind,
                 statementId = stmt.name,
@@ -1676,6 +1776,8 @@ function Eval.run(input)
             }
         end
     end
+
+    if type(lib.tools) == "table" then checkQueries(ctx, stmts, order, result) end
 
     result.root = root
     result.nodeCount = root and countNodes(root, 0) or 0

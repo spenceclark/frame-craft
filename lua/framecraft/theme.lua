@@ -24,14 +24,23 @@ FC.Theme = {
     checkHeight = 18,
     checkGap = 2,
     labelGap = 6,
+    iconGap = 5,
+    iconSize = 24,
+    portraitSize = 64,
+    tabGap = 4,
+    tabUnderline = 2,
+    sliderHeight = 16,
 
-    text = rgb(0.92, 0.92, 0.92),
+    -- The game's own palette: HIGHLIGHT_FONT_COLOR body text, NORMAL_FONT_COLOR gold for
+    -- headings, and bar fills close to the health, mana and threat colours.
+    text = rgb(1, 1, 1),
     muted = rgb(0.62, 0.62, 0.62),
     heading = rgb(1, 0.82, 0),
     money = rgb(1, 0.82, 0),
-    bar = rgb(0.25, 0.55, 1),
-    barGood = rgb(0.2, 0.8, 0.3),
-    barWarn = rgb(1, 0.5, 0.1),
-    barBad = rgb(0.9, 0.2, 0.2),
+    bar = rgb(0.15, 0.45, 0.95),
+    barGood = rgb(0.1, 0.8, 0.1),
+    barWarn = rgb(1, 0.55, 0.1),
+    barBad = rgb(0.9, 0.15, 0.15),
+    rule = rgb(1, 1, 1, 0.15),
     unknown = "--",
 }

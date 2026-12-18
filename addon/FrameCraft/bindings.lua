@@ -3,6 +3,8 @@
 --   data:get(topic, arg) -> plain value or nil     nil means unknown, never 0
 --   data:subscribe(topic, arg, fn) -> token        fn() after the value may have changed
 --   data:unsubscribe(token)
+--   data:query(tool, args) -> plain table or nil   one run of a query (queries.lua)
+--   data:watch(tool, args, fn, refreshSeconds) -> token   fn() after the result may have changed
 --
 -- Only ordinary values leave this file. Every API result goes through the secret guard first;
 -- a secret, a missing API or an API error all read as nil ("unknown"). One shared event frame
@@ -149,12 +151,25 @@ function Data:_frame()
 end
 
 function Data:_retain(topic)
-    local events = TOPIC_EVENTS[topic]
+    self:_retainEvents(TOPIC_EVENTS[topic])
+end
+
+-- False only when the client says it has no such event: a query then refreshes on its other
+-- events and its timer instead of reporting an error. Clients without the check register all.
+local function eventKnown(event)
+    local utils = C_EventUtils
+    if not utils or type(utils.IsEventValid) ~= "function" then return true end
+    local ok, valid = pcall(utils.IsEventValid, event)
+    if not ok then return true end
+    return Addon.plain(valid) ~= false
+end
+
+function Data:_retainEvents(events)
     local frame = self:_frame()
     for i = 1, #events do
         local event = events[i]
         local refs = self.eventRefs[event] or 0
-        if refs == 0 then
+        if refs == 0 and eventKnown(event) then
             -- Registering an event name the client does not know raises an error.
             local ok, err = pcall(frame.RegisterEvent, frame, event)
             if not ok then self:_error("RegisterEvent " .. event, err) end
@@ -164,7 +179,10 @@ function Data:_retain(topic)
 end
 
 function Data:_drop(topic)
-    local events = TOPIC_EVENTS[topic]
+    self:_dropEvents(TOPIC_EVENTS[topic])
+end
+
+function Data:_dropEvents(events)
     local frame = self.frame
     for i = 1, #events do
         local event = events[i]
@@ -195,15 +213,63 @@ function Data:unsubscribe(token)
     local sub = token ~= nil and self.subs[token] or nil
     if not sub then return end
     self.subs[token] = nil
-    if sub.known then self:_drop(sub.topic) end
+    if sub.ticker then pcall(sub.ticker.Cancel, sub.ticker) end
+    if sub.events then
+        self:_dropEvents(sub.events)
+    elseif sub.known then
+        self:_drop(sub.topic)
+    end
+end
+
+-- queries -----------------------------------------------------------------------------------
+
+Data.MIN_REFRESH_SECONDS = 1
+
+function Data:query(tool, args)
+    local entry = Addon.Queries and Addon.Queries[tool]
+    if type(entry) ~= "table" or type(entry.fetch) ~= "function" then return nil end
+    local ok, value = pcall(entry.fetch, args)
+    if not ok then
+        self:_error("query " .. tostring(tool), value)
+        return nil
+    end
+    if type(value) ~= "table" then return nil end
+    return value
+end
+
+-- Runs fn after any of the query's events (debounced like topics) and, with refreshSeconds or
+-- the query's own interval, on a timer of at least MIN_REFRESH_SECONDS.
+function Data:watch(tool, args, fn, refreshSeconds)
+    if type(fn) ~= "function" then error("watch: fn must be a function", 2) end
+    self.nextToken = self.nextToken + 1
+    local token = self.nextToken
+    local entry = Addon.Queries and Addon.Queries[tool]
+    local events = type(entry) == "table" and type(entry.events) == "table" and entry.events or {}
+    local sub = { topic = "query", fn = fn, events = events, eventSet = {} }
+    for i = 1, #events do sub.eventSet[events[i]] = true end
+    self.subs[token] = sub
+    self:_retainEvents(events)
+    local seconds = plainNumber(refreshSeconds) or (type(entry) == "table" and plainNumber(entry.interval)) or nil
+    local timer = C_Timer
+    if seconds and timer and timer.NewTicker then
+        if seconds < Data.MIN_REFRESH_SECONDS then seconds = Data.MIN_REFRESH_SECONDS end
+        local data = self
+        sub.ticker = timer.NewTicker(seconds, function()
+            if data.subs[token] ~= sub then return end
+            local ok, err = pcall(fn)
+            if not ok then data:_error("query watcher " .. tostring(tool), err) end
+        end)
+    end
+    return token
 end
 
 function Data:_onEvent(event, arg1)
     local dirty = self.dirty
     if not dirty then
-        dirty = { items = {} }
+        dirty = { items = {}, events = {} }
         self.dirty = dirty
     end
+    dirty.events[event] = true
     if event == "PLAYER_MONEY" then
         dirty.money = true
     elseif event == "BAG_UPDATE_DELAYED" then
@@ -220,7 +286,7 @@ end
 
 -- Mark everything changed. Notifies through the same debounce.
 function Data:refresh()
-    self.dirty = { items = {}, money = true, bags = true, itemAll = true }
+    self.dirty = { items = {}, events = {}, all = true, money = true, bags = true, itemAll = true }
     self:_arm()
 end
 
@@ -254,9 +320,16 @@ function Data:_flush()
     table.sort(tokens)
     for i = 1, #tokens do
         local sub = self.subs[tokens[i]]           -- a callback may have unsubscribed it
-        if sub and sub.known then
+        if sub and (sub.known or sub.events) then
             local hit
-            if sub.topic == "item" then
+            if sub.events then
+                hit = dirty.all
+                if not hit then
+                    for event in pairs(dirty.events) do
+                        if sub.eventSet[event] then hit = true break end
+                    end
+                end
+            elseif sub.topic == "item" then
                 hit = sub.arg ~= nil and (dirty.itemAll or dirty.items[sub.arg])
             else
                 hit = dirty[sub.topic]
@@ -271,6 +344,9 @@ end
 
 -- Stop listening and forget every subscription.
 function Data:destroy()
+    for _, sub in pairs(self.subs) do
+        if sub.ticker then pcall(sub.ticker.Cancel, sub.ticker) end
+    end
     self.subs = {}
     self.dirty = nil
     self.pending = false

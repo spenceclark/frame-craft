@@ -68,39 +68,12 @@ Never define a statement before the statement that references it.
 ## Examples
 
 Example 1
-Request: A gathering dashboard, 320 wide: gold and bag space side by side, then how much of item 3858 (goal 50) and item 7912 (goal 20) I carry, then a checklist for tonight: visit trainer, gather materials, check mail.
-Program:
-root = Panel("Gathering dashboard", [overview, materials, goals], 320)
-overview = Row([gold, bags])
-gold = GoldBalance("Gold")
-bags = BagCapacity("Bags")
-materials = Column([heading, ore, stone])
-heading = Text("Materials", 16)
-ore = ItemTracker(3858, 50)
-stone = ItemTracker(7912, 20)
-goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])
-
-Example 2
 Request: Raid night prep: a checklist (repair gear, restock potions, clear bag space), we have killed 2 of 7 bosses, and a small grey note that ticks are saved.
 Program:
 root = Panel("Raid night", [prep, progress, reminder])
 prep = Checklist("Before the pull", ["Repair gear", "Restock potions", "Clear bag space"])
 progress = ProgressBar("Bosses down", 2, 7, "green")
 reminder = Text("Ticks are saved and survive a reload.", null, "gray")
-
-Example 3
-Current definition:
-root = Panel("Character", [summary, money])
-summary = Text("At a glance", 16, "gold")
-money = GoldBalance("Money")
-Request: Make it 300 wide, put bag space next to the money, and add an errands checklist: empty the mailbox, sell junk.
-Program:
-root = Panel("Character", [summary, status, errands], 300)
-summary = Text("At a glance", 16, "gold")
-status = Row([money, bags])
-money = GoldBalance("Money")
-bags = BagCapacity("Bag space")
-errands = Checklist("Errands", ["Empty the mailbox", "Sell junk"])
 
 ## Rules
 

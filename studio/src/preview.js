@@ -21,13 +21,14 @@ import { luaErrorMessage } from "./vm.js";
  * @property {(id: number, text: string, size: number, align: string, wrap: boolean, color: Color) => void} setText
  * @property {(id: number, value: number, max: number, label: string | null, color: Color) => void} setBar
  * @property {(id: number, label: string, checked: boolean) => void} setCheck
- * @property {(id: number, texture: string | null, itemId: number | null, size: number | null) => void} setIcon
+ * @property {(id: number, texture: string | null, itemId: number | null, size: number | null, countdown: string | null) => void} setIcon
  * @property {(id: number, color: Color) => void} setRectColor
+ * @property {(id: number, value: number, min: number, max: number, step: number) => void} setSlider
  * @property {(id: number, x: number, y: number, width: number, height: number) => void} place
  * @property {(id: number, event: string) => void} listen
  * @property {(id: number) => void} release
  * @property {(text: string, size: number, maxWidth: number | null) => [number, number]} measureText
- * @property {(handler: (id: number, event: string, value?: boolean) => void) => void} setEventHandler
+ * @property {(handler: (id: number, event: string, value?: boolean | number) => void) => void} setEventHandler
  */
 
 /**
@@ -176,10 +177,13 @@ export class Preview {
                 s.setCheck(id, str(a[0]) ?? "", a[1] === true);
                 return;
             case "props.icon":
-                s.setIcon(id, str(a[0]), num(a[1]), num(a[2]));
+                s.setIcon(id, str(a[0]), num(a[1]), num(a[2]), str(a[3]));
                 return;
             case "props.rect":
                 s.setRectColor(id, color(a[0], a[1], a[2], a[3]));
+                return;
+            case "props.slider":
+                s.setSlider(id, num(a[0]) ?? 0, num(a[1]) ?? 0, num(a[2]) ?? 1, num(a[3]) ?? 0);
                 return;
             case "rect":
                 s.place(id, num(a[0]) ?? 0, num(a[1]) ?? 0, num(a[2]) ?? 0, num(a[3]) ?? 0);
@@ -354,7 +358,7 @@ export class Preview {
      * A page event for a widget.
      * @param {number} id
      * @param {string} event
-     * @param {boolean} [value]
+     * @param {boolean | number} [value]
      */
     dispatch(id, event, value) {
         return this.guarded("Studio.dispatch", id, event, value);

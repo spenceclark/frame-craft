@@ -49,7 +49,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from framecraft import config, luart, registry
+from framecraft import config, gamedata, luart, registry
 from framecraft.agent import DesignAssistant
 from framecraft.generation import (
     GenerationRejected,
@@ -455,7 +455,9 @@ def create_app(
         if settings is None:
             _ensure_logging()
             settings = load_environment()
-        service = GenerationService(settings, brief_builder=_design_assistant())
+        service = GenerationService(
+            settings, brief_builder=_design_assistant(), game_data=gamedata.load_default()
+        )
     generation = service
     token = secrets.token_urlsafe(32)
     lua_probe = _LuaProbe()

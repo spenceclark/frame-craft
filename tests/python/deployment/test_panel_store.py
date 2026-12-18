@@ -12,6 +12,7 @@ from deploy_testkit import GOOD_SOURCE, OTHER_SOURCE, TickingClock
 
 from framecraft import config
 from framecraft.panels import (
+    MAX_PROMPT_CHARS,
     DeployedPanel,
     InvalidPanelError,
     Panel,
@@ -61,6 +62,68 @@ def test_update_changes_only_given_fields_and_bumps_updated_at(store: PanelStore
     assert disabled.enabled is False and disabled.title == "Mining"
     unchanged = store.update(panel.id, title="Mining", enabled=False)
     assert unchanged == disabled
+
+
+def test_description_round_trips_and_follows_updates(store: PanelStore, data_dir: Path) -> None:
+    panel = store.create("Herbs", GOOD_SOURCE, prompt="  Show my herbs\nwith bars  ")
+    assert panel.prompt == "Show my herbs\nwith bars"
+    assert PanelStore(data_dir).get(panel.id).prompt == "Show my herbs\nwith bars"
+    stored = json.loads((data_dir / "panels.json").read_text("ascii"))
+    assert stored["version"] == 1
+    assert stored["panels"][0]["prompt"] == "Show my herbs\nwith bars"
+
+    assert store.update(panel.id, title="Herbalism").prompt == panel.prompt
+    reworded = store.update(panel.id, prompt="Herbs and ore")
+    assert reworded.prompt == "Herbs and ore" and reworded.updated_at > panel.updated_at
+    assert store.duplicate(panel.id).prompt == "Herbs and ore"
+    assert store.create("Plain", GOOD_SOURCE).prompt == ""
+
+    kept = store.upsert(panel.id, title="Herbalism", source=OTHER_SOURCE)
+    assert kept.prompt == "Herbs and ore"
+    assert store.upsert(panel.id, title="H", source=OTHER_SOURCE, prompt="").prompt == ""
+
+    with pytest.raises(InvalidPanelError):
+        store.create("Long", GOOD_SOURCE, prompt="x" * (MAX_PROMPT_CHARS + 1))
+    with pytest.raises(InvalidPanelError):
+        store.update(panel.id, prompt="x" * (MAX_PROMPT_CHARS + 1))
+
+
+def test_description_does_not_mark_a_deployed_panel_modified(store: PanelStore) -> None:
+    panel = store.create("Herbs", GOOD_SOURCE, prompt="first")
+    deployed = {panel.id: DeployedPanel(panel.id, panel.title, panel.source)}
+    assert panel_status(store.update(panel.id, prompt="second"), deployed) == "deployed"
+
+
+def test_library_saved_before_descriptions_existed_still_loads(data_dir: Path) -> None:
+    old = {
+        "version": 1,
+        "panels": [
+            {
+                "id": "6b1f0f52-8b0c-4d0e-9a53-2f7c1f3b6a10",
+                "title": "Old",
+                "source": GOOD_SOURCE,
+                "enabled": True,
+                "created_at": "2026-12-18T10:00:00Z",
+                "updated_at": "2026-12-18T10:00:00Z",
+            },
+            {
+                "id": "6b1f0f52-8b0c-4d0e-9a53-2f7c1f3b6a11",
+                "title": "Odd",
+                "source": GOOD_SOURCE,
+                "enabled": False,
+                "created_at": "2026-12-18T10:00:00Z",
+                "updated_at": "2026-12-18T10:00:00Z",
+                "prompt": 42,
+            },
+        ],
+    }
+    path = data_dir / "panels.json"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(old), "ascii")
+    panels = PanelStore(data_dir).list_panels()
+    assert [(p.title, p.prompt) for p in panels] == [("Old", ""), ("Odd", "")]
+    assert path.exists()
+    assert list(data_dir.glob("panels.json.corrupt-*")) == []
 
 
 def test_delete_and_unknown_ids(store: PanelStore) -> None:

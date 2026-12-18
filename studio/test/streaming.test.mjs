@@ -17,13 +17,27 @@ import { bootVM, realRuntimeReady, RecordingSurface, sleep } from "./helpers.mjs
 const PROGRAM = [
     'root = Panel("Gathering dashboard", [overview, materials, goals], 320)',
     "overview = Row([gold, bags])",
-    'gold = GoldBalance("Gold")',
-    'bags = BagCapacity("Bags")',
+    'gold = Text("Gold: 123g 45s 67c", 12, "gold")',
+    'bags = ProgressBar("Bags", 37, 68)',
     "materials = Column([heading, ore, stone])",
     'heading = Text("Materials", 16, "gold")',
-    "ore = ItemTracker(3858, 50)",
-    "stone = ItemTracker(7912, 20)",
+    'ore = ProgressBar("Mithril Ore", 23, 50)',
+    'stone = ProgressBar("Solid Stone", 12, 20)',
     'goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])',
+    "",
+].join("\n");
+
+// Live values come from queries, which only the real runtime runs.
+const LIVE_PROGRAM = [
+    'root = Panel("Gathering dashboard", [overview, ore, goals], 320)',
+    "overview = Row([gold, bagSpace])",
+    'gold = Text(@Money(money.copper), 12, "gold")',
+    'bagSpace = ProgressBar("Bags", bags.used, bags.total)',
+    'ore = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, null, i.icon)))',
+    'goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])',
+    'money = Query("money", {}, {copper: 0})',
+    'bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})',
+    'items = Query("items", {itemIds: [3858]}, {rows: []})',
     "",
 ].join("\n");
 
@@ -102,7 +116,7 @@ for (const variant of variants) {
         // gold: 2 text; bags, ore, stone: 2 text + bar; heading: 1 text; checklist: title + 3 checks
         const kinds = { text: 0, bar: 0, check: 0 };
         for (const w of surface.live.values()) kinds[w.kind] += 1;
-        assert.deepEqual(kinds, { text: 10, bar: 3, check: 3 });
+        assert.deepEqual(kinds, { text: 9, bar: 3, check: 3 });
         for (const w of surface.live.values()) {
             assert.ok(w.place, `${w.key} was never placed`);
             const [x, y, width, height] = w.place;
@@ -142,10 +156,11 @@ for (const variant of variants) {
         }
     });
 
-    test(`[${variant.name}] page events and mock data reach the Lua program`, { skip: variant.skip }, async () => {
+    const liveSkip = variant.skip || (variant.stub && "the stub parser does not run queries");
+    test(`[${variant.name}] page events and mock data reach the Lua program`, { skip: liveSkip }, async () => {
         const { vm, surface, preview, controller } = await page(variant.stub);
         const run = controller.begin({ kind: "panel", label: "loaded", panelId: "panel-a" });
-        controller.feed(run, PROGRAM);
+        controller.feed(run, LIVE_PROGRAM);
         controller.end(run, "done");
         await sleep(10);
 
@@ -168,7 +183,7 @@ for (const variant of variants) {
         const created = surface.count("createWidget");
         preview.poke("money", null, 990000);
         preview.poke("item", 3858, 50);
-        await sleep(10);
+        preview.flush();
         assert.equal(run.runtimeError, null);
         assert.equal(money.setText[0], "99g 0s 0c");
         assert.ok(surface.find((w) => w.kind === "text" && w.setText[0] === "50 / 50"));
@@ -176,7 +191,7 @@ for (const variant of variants) {
 
         // A new run under the same panel id keeps the tick; every old widget is released.
         const again = controller.begin({ kind: "panel", label: "loaded", panelId: "panel-a" });
-        controller.feed(again, PROGRAM);
+        controller.feed(again, LIVE_PROGRAM);
         controller.end(again, "done");
         await sleep(10);
         assert.equal(surface.count("destroyRoot"), 1);
@@ -205,7 +220,7 @@ for (const variant of variants) {
         assert.equal(controller.canSave, false);
         assert.equal(controller.saveBlockedReason, "The connection was lost while streaming.");
         // Late text for an ended run is dropped.
-        assert.equal(controller.feed(run, "ore = ItemTracker(3858, 50)\n"), false);
+        assert.equal(controller.feed(run, 'ore = ProgressBar("Mithril Ore", 23, 50)\n'), false);
         assert.equal(run.source, cut);
         vm.close();
     });

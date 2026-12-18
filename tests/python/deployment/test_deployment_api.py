@@ -25,9 +25,19 @@ from fastapi.testclient import TestClient
 
 from framecraft import config, deployment_api
 from framecraft.deployment import DeploymentService
+from framecraft.panels import MAX_PROMPT_CHARS
 
 LIB = config.LIBRARY_VERSION
-PANEL_KEYS = {"id", "title", "source", "enabled", "created_at", "updated_at", "status"}
+PANEL_KEYS = {
+    "id",
+    "title",
+    "source",
+    "enabled",
+    "created_at",
+    "updated_at",
+    "status",
+    "prompt",
+}
 STATUS_KEYS = {
     "target",
     "deployed_revision",
@@ -121,6 +131,55 @@ def test_panel_crud(client: TestClient) -> None:
     deleted = client.delete(f"/api/panels/{panel['id']}")
     assert deleted.status_code == 204 and deleted.content == b""
     assert [p["id"] for p in client.get("/api/panels").json()["panels"]] == [copy.json()["id"]]
+
+
+def test_description_is_saved_restored_and_kept_out_of_deploy_status(
+    client: TestClient,
+) -> None:
+    created = client.post(
+        "/api/panels",
+        json={"title": "Herbs", "source": GOOD_SOURCE, "prompt": "  Track my herbs  "},
+    )
+    assert created.status_code == 201, created.text
+    panel = created.json()
+    assert panel["prompt"] == "Track my herbs"
+    assert client.get(f"/api/panels/{panel['id']}").json()["prompt"] == "Track my herbs"
+
+    # Updates without a prompt (rename, enable) keep it; an explicit prompt replaces it.
+    renamed = client.put(f"/api/panels/{panel['id']}", json={"title": "Herbalism"})
+    assert renamed.json()["prompt"] == "Track my herbs"
+    edited = client.put(
+        f"/api/panels/{panel['id']}",
+        json={"source": OTHER_SOURCE, "prompt": "Add a bar for each herb"},
+    )
+    assert edited.json()["prompt"] == "Add a bar for each herb"
+
+    copy = client.post(f"/api/panels/{panel['id']}/duplicate").json()
+    assert copy["prompt"] == "Add a bar for each herb"
+
+    too_long = "x" * (MAX_PROMPT_CHARS + 1)
+    _error(
+        client.put(f"/api/panels/{panel['id']}", json={"prompt": too_long}),
+        422,
+        "invalid_panel",
+    )
+    _error(
+        client.post(
+            "/api/panels", json={"title": "Long", "source": GOOD_SOURCE, "prompt": too_long}
+        ),
+        422,
+        "invalid_panel",
+    )
+    _error(
+        client.post("/api/panels", json={"title": "T", "source": GOOD_SOURCE, "prompt": 5}),
+        422,
+        "invalid_request",
+    )
+
+
+def test_prompt_defaults_to_empty(client: TestClient) -> None:
+    panel_id = _create(client)
+    assert client.get(f"/api/panels/{panel_id}").json()["prompt"] == ""
 
 
 def test_enabled_defaults_to_true(client: TestClient) -> None:

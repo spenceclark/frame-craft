@@ -124,3 +124,26 @@ T.test("item ids are numbers: a float with a whole value is the same item", func
     T.eq(data:get("item", 3858).count, 31)
     T.eq(#data.itemOrder, 4, "a float id must not add a second entry")
 end)
+
+T.test("items by name: the sample's own items keep their counts, other names get a row", function()
+    local mock = ns.Studio.MockData.new(ns.Studio.MockCharacter)
+    local rows = mock:query("items", { names = { "mithril ore", "Heavy Mageweave Bandage" } }).rows
+    T.eq({ rows[1].itemId, rows[1].name, rows[1].count }, { 3858, "Mithril Ore", 23 })
+    T.eq({ rows[2].itemId, rows[2].name }, { 0, "Heavy Mageweave Bandage" })
+    T.ok(rows[2].count >= 0 and rows[2].count < 25)
+    T.eq(mock:query("items", { names = { "Heavy Mageweave Bandage" } }).rows[1].count, rows[2].count,
+        "the same name always gives the same count")
+end)
+
+T.test("the sample paladin has the usual paladin buffs, each with a running timer", function()
+    local mock = ns.Studio.MockData.new(ns.Studio.MockCharacter)
+    local names = {}
+    for _, row in ipairs(mock:query("auras", {}).rows) do
+        names[#names + 1] = row.name
+        T.ok(mock:timer(row.timer).status ~= "unknown", row.name)
+    end
+    local text = table.concat(names, ",")
+    for _, wanted in ipairs({ "Wisdom", "Righteous Fury", "Seal of" }) do
+        T.ok(string.find(text, wanted, 1, true), wanted)
+    end
+end)

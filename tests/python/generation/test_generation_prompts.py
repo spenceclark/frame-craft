@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from generation_fakes import GROUPS, INFOS, LIBRARY, NORMALIZED
@@ -82,10 +83,11 @@ def test_prompt_does_not_teach_what_v1_does_not_run(forbidden: str) -> None:
 
 
 def test_examples_put_root_first_and_use_forward_references() -> None:
-    examples = prompts.worked_examples(LIBRARY)
-    assert len(examples) == 3
+    library = prompts.library_from_spec()
+    examples = prompts.worked_examples(library)
+    assert len(examples) == 5
     assert sum(example.existing is not None for example in examples) == 1  # one edit example
-    names = set(LIBRARY.names())
+    names = set(library.names())
     for example in examples:
         assert example.component_names() <= names
         lines = example.program.splitlines()
@@ -100,7 +102,16 @@ def test_examples_put_root_first_and_use_forward_references() -> None:
                 earlier = "\n".join(lines[:index])
                 assert re.search(rf"\b{name}\b", earlier), f"{name} is defined before its use"
             defined.append(name)
-        assert example.program in prompts.build_system_prompt(LIBRARY)
+        assert example.program in prompts.build_system_prompt(library)
+
+
+def test_a_library_without_queries_keeps_only_the_examples_it_can_run() -> None:
+    examples = prompts.worked_examples(LIBRARY)
+    assert [example.program.splitlines()[0] for example in examples] == [
+        'root = Panel("Raid night", [prep, progress, reminder])'
+    ]
+    prompt = prompts.build_system_prompt(LIBRARY)
+    assert "\n## Live game data" not in prompt and "Query(" not in prompt
 
 
 def test_examples_that_need_a_missing_component_are_left_out() -> None:
@@ -183,19 +194,25 @@ def test_real_registry_prompt_has_every_signature(real_library: prompts.PromptLi
         assert f"\n{info.signature} \u2014 " in prompt
     assert f"version {spec['version']}" in prompt
     assert f"root = {spec['root']}(...)" in prompt
-    for forbidden in ("@", "$", "Query(", "Mutation("):
+    # The query catalog, expressions and functions are taught; mutations and actions are not.
+    for taught in ("## Live game data", "## Expressions", "Query(", "@Each(", "@Money("):
+        assert taught in prompt
+    for tool in cast(list[dict[str, Any]], spec["tools"]):
+        assert f"\n- {tool['name']}(" in prompt
+    for forbidden in ("Mutation(", "Action(", "@Run(", "@Set("):
         assert forbidden not in prompt
 
 
 def test_real_registry_keeps_the_worked_examples(real_library: prompts.PromptLibrary) -> None:
     examples = prompts.worked_examples(real_library)
-    assert len(examples) == 3
-    readme_example = examples[0].program.splitlines()
+    assert len(examples) == 5
+    assert examples[0].query_names() == {"professions"}
+    readme_example = examples[1].program.splitlines()
     assert (
         readme_example[0]
         == 'root = Panel("Gathering dashboard", [overview, materials, goals], 320)'
     )
-    assert readme_example[-1].startswith('goals = Checklist("Tonight"')
+    assert readme_example[-1].startswith('items = Query("items"')
 
 
 def test_worked_examples_pass_the_real_lua_validator(real_library: prompts.PromptLibrary) -> None:
@@ -217,10 +234,11 @@ def test_everything_the_syntax_rules_teach_passes_the_real_lua_validator(
         [
             # escapes in a string (rule 8), an inline call in a children array, a hex colour
             'root = Panel("Say \\"hi\\" C:\\\\path", [Text("Inline", 14, "#ffd100"), row, note])',
-            # calls with no arguments, since every argument is optional (rule 5)
-            "row = Row([GoldBalance(), BagCapacity()])",
+            # expressions and custom functions over a query result (Expressions)
+            'row = Row([Text("Bags " + @Percent(bags.used, bags.total)), Text(@Duration(3725))])',
             # null skips an optional argument in the middle (rule 5)
             'note = Text("Skipped size", null, "gray")',
+            'bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})',
         ]
     )
     assert real_library.root == "Panel"

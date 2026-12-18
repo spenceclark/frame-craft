@@ -123,6 +123,15 @@ def test_assistant_from_the_real_registry() -> None:
     details = assistant.tools[1].invoke({"name": "Panel"})
     assert isinstance(listing, str) and "Panel [layout]" in listing
     assert isinstance(details, str) and "Signature: Panel(title: string" in details
+    data = assistant.tools[0].invoke({"category": "data"})
+    assert isinstance(data, str) and data.splitlines()[0].startswith("player [data]: ")
+    assert "GoldBalance" not in listing and "professions [data]" in listing
+    professions = assistant.tools[1].invoke({"name": "professions"})
+    assert isinstance(professions, str)
+    assert professions.startswith("Live game data source professions: ")
+    assert "Result fields: {rows: [{" in professions and "level: number" in professions
+    items = assistant.tools[1].invoke({"name": "items"})
+    assert isinstance(items, str) and "itemIds" in items
 
 
 # -- the agent run ---------------------------------------------------------------------------

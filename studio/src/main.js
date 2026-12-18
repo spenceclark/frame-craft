@@ -84,6 +84,8 @@ const els = {
     saveNote: $("save-note"),
     saveError: $("save-error"),
     panels: $("panels"),
+    targetDetails: /** @type {HTMLDetailsElement} */ ($("target-details")),
+    targetSummary: $("target-summary"),
     targetView: $("target-view"),
     targetPath: /** @type {HTMLInputElement} */ ($("target-path")),
     targetSet: /** @type {HTMLButtonElement} */ ($("target-set")),
@@ -105,6 +107,19 @@ const els = {
     diagSummary: $("diag-summary"),
     diagnostics: $("diagnostics"),
 };
+
+// -- developer views --------------------------------------------------------------------------
+
+// Example replays, stream timings, the mock character, the source and the diagnostics are
+// developer views: hidden unless Studio is opened with ?dev in the address (or ?debug).
+const DEV = (() => {
+    const params = new URLSearchParams(location.search);
+    return params.has("dev") || params.has("debug");
+})();
+if (DEV) {
+    document.body.classList.add("dev");
+    for (const el of document.querySelectorAll(".dev-only")) /** @type {HTMLElement} */ (el).hidden = false;
+}
 
 // -- state ------------------------------------------------------------------------------------
 
@@ -128,6 +143,12 @@ const state = {
     currentPanel: null,
     /** Did the user type a title, or may the page fill it from the program? */
     titleTouched: false,
+    /**
+     * The description that produced the program in the preview: the prompt of the last
+     * generation, or the stored description of a loaded panel. Saved with the panel so that
+     * loading it later puts the text back in the prompt box. "" for a replayed example.
+     */
+    runPrompt: "",
     /** @type {AbortController | null} */
     abort: null,
     /** Is a save, deploy or other request in flight? */
@@ -167,7 +188,9 @@ function banner(text, kind = "error") {
 
 /** @param {{ text: string, kind?: string, title?: string }[]} chips */
 function renderChips(chips) {
-    fill(els.chips, ...chips.map((chip) => h("span", { class: `chip ${chip.kind ?? ""}`, title: chip.title }, chip.text)));
+    // Healthy-runtime chips are developer detail; everyone sees warnings and failures.
+    const shown = DEV ? chips : chips.filter((chip) => !(chip.kind ?? "").split(" ").includes("good"));
+    fill(els.chips, ...shown.map((chip) => h("span", { class: `chip ${chip.kind ?? ""}`, title: chip.title }, chip.text)));
 }
 
 /** @type {{ text: string, kind?: string, title?: string }[]} */
@@ -277,7 +300,7 @@ function renderModels(defaultId) {
         showText(
             els.generationNote,
             "Generation is off: the service has no model configured. Set OPENROUTER_API_KEY (or another provider key and model in .env) and restart the service. " +
-            "Examples, the panel library and deployment work without a key.",
+            "Your saved panels and deployment work without a key.",
         );
     }
 }
@@ -328,11 +351,12 @@ async function onGenerate() {
     const abort = new AbortController();
     state.abort = abort;
     const modelLabel = els.model.selectedOptions[0]?.textContent ?? "model";
+    state.runPrompt = prompt;
     clearSource();
     resetMessages();
     const run = controller.begin({
         kind: "model",
-        label: `Live model stream from ${modelLabel}${editing ? " (editing the current panel)" : ""}`,
+        label: `${editing ? "Changing the panel" : "Generating"} with ${modelLabel}.`,
         panelId: state.currentPanel?.id ?? "preview",
         title: state.currentPanel?.title ?? "FrameCraft",
     });
@@ -366,6 +390,7 @@ function startReplay(example) {
     if (!controller || !state.previewReady) return;
     stopActive();
     setCurrentPanel(null);
+    state.runPrompt = "";
     clearSource();
     resetMessages();
     const run = controller.begin({
@@ -384,20 +409,28 @@ function loadPanel(panel) {
     clearSource();
     resetMessages();
     setCurrentPanel({ id: panel.id, title: panel.title });
+    // Put the panel's description back in the prompt box (empty for panels saved without one),
+    // so it can be edited and generated again instead of typed from scratch.
+    state.runPrompt = panel.prompt ?? "";
+    els.prompt.value = state.runPrompt;
     const run = controller.begin({
         kind: "panel",
-        label: `Saved panel "${panel.title}", loaded in one piece (the same path the game uses).`,
+        label: `Your saved panel "${panel.title}".`,
         panelId: panel.id,
         title: panel.title,
     });
     controller.feed(run, panel.source);
     controller.end(run, "done");
+    // A loaded panel is usually reopened to change it: start in edit mode, so the next
+    // generation edits this program and Update saves over this panel instead of a new one.
+    els.editMode.checked = true;
 }
 
 function onDiscard() {
     stopActive();
     controller?.discard();
     setCurrentPanel(null);
+    state.runPrompt = "";
     clearSource();
     resetMessages();
     render();
@@ -457,13 +490,15 @@ function renderRun(run) {
 
     if (!run) {
         els.runStatus.hidden = true;
-        els.runLabel.textContent = "Nothing is running. Generate a panel or replay an example.";
+        els.runLabel.textContent = "Describe a panel and press Generate, or load one of your saved panels.";
         fill(els.timings);
         showText(els.runMessage, null);
         els.sourceMeta.textContent = "";
         return;
     }
-    const chip = STATUS_CHIP[run.status];
+    const chip = run.status === "done" && brokenSummary(run.diagnostics ?? null)
+        ? { text: "needs a fix", kind: "warn" }
+        : STATUS_CHIP[run.status];
     els.runStatus.hidden = false;
     els.runStatus.className = `chip ${chip.kind}`;
     els.runStatus.textContent = chip.text;
@@ -493,13 +528,33 @@ function renderRun(run) {
     /** @type {string[]} */
     const problems = [];
     if (run.status === "incomplete") {
-        problems.push(`${run.message ?? "The stream did not complete."} The text received so far is kept below for inspection; it is incomplete and cannot be saved or deployed.`);
+        problems.push(`${run.message ?? "Generation did not finish."} The panel is incomplete, so it cannot be saved or deployed. Try generating again.`);
     } else if (run.status === "cancelled") {
-        problems.push("Cancelled. The text received so far is kept for inspection; it cannot be saved or deployed.");
+        problems.push("Cancelled. The partial panel cannot be saved or deployed.");
     }
+    const broken = run.status === "done" ? brokenSummary(run.diagnostics ?? null) : null;
+    if (broken) problems.push(broken);
     if (run.runtimeError) problems.push(`Lua runtime error: ${run.runtimeError}`);
     showText(els.runMessage, problems.length > 0 ? problems.join("\n") : null);
     els.runMessage.className = run.status === "cancelled" && !run.runtimeError ? "problem warn" : "problem";
+}
+
+/**
+ * A plain-language warning for a finished program the game would not accept (the developer
+ * view's diagnostics list stays behind ?dev). null when the program is fine.
+ * @param {import("./preview.js").Diagnostics | null} d
+ * @returns {string | null}
+ */
+function brokenSummary(d) {
+    if (!d || d.ok) return null;
+    const errors = d.errors.filter((e) => e.severity !== "warning");
+    /** @type {string[]} */
+    const issues = errors.map((e) => e.message);
+    if (d.unresolved.length > 0) issues.push(`it uses ${d.unresolved.join(", ")}, which is never defined`);
+    if (!d.hasRoot) issues.push("it has no panel to draw");
+    const first = issues[0] ?? "the program is not complete";
+    const more = issues.length > 1 ? ` (and ${issues.length - 1} more problem${issues.length === 2 ? "" : "s"})` : "";
+    return `Part of this panel is broken, so it can't be saved or deployed: ${first}${more}. Generate again, or tick "Change the panel" and ask for a fix.`;
 }
 
 /** @param {Run | null} run */
@@ -631,9 +686,11 @@ function renderSaveControls(run) {
     if (!state.panelsAvailable) {
         els.saveNote.textContent = "The panel library is not available on this service.";
     } else if (!run) {
-        els.saveNote.textContent = "Generate, replay or load a panel, then save it here.";
+        els.saveNote.textContent = "Generate or load a panel, then save it here.";
     } else if (controller?.canSave) {
-        els.saveNote.textContent = "This program is complete and passed the Lua validation. The service validates it again when you save.";
+        els.saveNote.textContent = state.currentPanel
+            ? "Ready to save. Update keeps it as the same panel; Save as new makes a copy."
+            : "Ready to save to your panels.";
     } else {
         els.saveNote.textContent = `Cannot save: ${controller?.saveBlockedReason ?? ""}`;
     }
@@ -721,7 +778,7 @@ function panelRow(panel) {
         h("button", { class: "small", onclick: () => { state.rowAction = { id: panel.id, mode: "rename" }; renderPanels(); } }, "Rename"),
         h("button", { class: "small", onclick: () => void withBusy(els.saveError, async () => {
             const suffix = " copy";
-            await api.panels.create({ title: panel.title.slice(0, 80 - suffix.length) + suffix, source: panel.source, enabled: false });
+            await api.panels.create({ title: panel.title.slice(0, 80 - suffix.length) + suffix, source: panel.source, enabled: false, prompt: panel.prompt ?? "" });
             await afterLibraryChange();
         }) }, "Duplicate"),
         h("button", { class: "small", onclick: () => { state.rowAction = { id: panel.id, mode: "delete" }; renderPanels(); } }, "Delete"),
@@ -746,10 +803,11 @@ function onSave(asNew) {
     if (!controller || !run || !controller.canSave) return;
     const title = els.saveTitle.value.trim();
     const source = run.source;
+    const prompt = state.runPrompt;
     void withBusy(els.saveError, async () => {
         const saved = asNew || !state.currentPanel
-            ? await api.panels.create({ title, source, enabled: true })
-            : await api.panels.update(state.currentPanel.id, { title, source });
+            ? await api.panels.create({ title, source, enabled: true, prompt })
+            : await api.panels.update(state.currentPanel.id, { title, source, prompt });
         state.currentPanel = { id: saved.id, title: saved.title };
         state.titleTouched = false;
         els.saveTitle.value = saved.title;
@@ -782,6 +840,7 @@ function renderDeployControls(run) {
     const d = state.deployment;
     if (!d) {
         fill(els.targetView, h("p", { class: "note" }, "The deployment service is not available."));
+        els.targetSummary.hidden = true;
         els.deploy.disabled = true;
         els.rollback.disabled = true;
         els.targetSet.disabled = true;
@@ -789,6 +848,11 @@ function renderDeployControls(run) {
         return;
     }
     els.targetSet.disabled = state.busy;
+    // The folder is set once and then rarely touched: keep it folded away while it works.
+    els.targetSummary.hidden = false;
+    els.targetSummary.className = `chip ${d.target?.valid ? "good" : "warn"}`;
+    els.targetSummary.textContent = d.target ? (d.target.valid ? "found" : "not ready") : "not set";
+    if (!d.target?.valid) els.targetDetails.open = true;
     if (d.target) {
         fill(els.targetView,
             h("div", {}, h("span", { class: `chip ${d.target.valid ? "good" : "warn"}` }, d.target.valid ? "addon folder ok" : "addon folder not ready")),
@@ -830,9 +894,9 @@ function renderDeployControls(run) {
                 ? `Deploy first updates "${state.currentPanel?.title}" in the library with the program in the preview.`
                 : `Deploy first saves the preview as a new panel, "${titleForSave()}".`)
             : "",
-        `${unsaved ? "Then it writes" : "Deploy writes"} ${total} enabled panel${total === 1 ? "" : "s"} to Generated.lua.`,
+        `${unsaved ? "Then it sends" : "Deploy sends"} ${total} enabled panel${total === 1 ? "" : "s"} to the game.`,
         !unsaved && d.pending_changes ? "There are saved changes that are not deployed yet." : "",
-        !unsaved && !d.pending_changes ? "The deployed file is up to date with the library." : "",
+        !unsaved && !d.pending_changes ? "The game already has the latest version of your panels." : "",
         run && run.source !== "" && !controller?.canSave && run.status !== "streaming"
             ? "The program in the preview cannot be saved, so it is not included." : "",
     ].filter(Boolean).join(" ");
@@ -880,8 +944,8 @@ function onDeploy() {
                 const title = titleForSave();
                 const existing = state.currentPanel && state.panels.some((p) => p.id === state.currentPanel?.id);
                 const saved = existing && state.currentPanel
-                    ? await api.panels.update(state.currentPanel.id, { title, source: run.source, enabled: true })
-                    : await api.panels.create({ title, source: run.source, enabled: true });
+                    ? await api.panels.update(state.currentPanel.id, { title, source: run.source, enabled: true, prompt: state.runPrompt })
+                    : await api.panels.create({ title, source: run.source, enabled: true, prompt: state.runPrompt });
                 state.currentPanel = { id: saved.id, title: saved.title };
                 state.titleTouched = false;
                 els.saveTitle.value = saved.title;

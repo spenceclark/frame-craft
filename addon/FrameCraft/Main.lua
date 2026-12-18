@@ -113,6 +113,8 @@ local function toolkitAndData()
         Addon.toolkit = Addon.NativeToolkit.new({
             prefs = function(panelId) return Persistence.panel(panelId) end,
             onError = Addon.reportError,
+            readTimer = function(key) return Addon.Timers.read(key) end,
+            readUnit = function(key) return Addon.Timers.readUnit(key) end,
         })
     end
     if not Addon.data then
@@ -361,6 +363,21 @@ function Addon.statusLines()
         local item = state.skipped[i]
         lines[#lines + 1] = "  skipped " .. formatInt(item.index) .. " ("
             .. (item.title or item.id or "?") .. "): " .. item.reason
+    end
+    if toolkit and toolkit.timerReport then
+        local t = toolkit:timerReport()
+        if t.total > 0 then
+            lines[#lines + 1] = "timers: " .. formatInt(t.total) .. " live, "
+                .. formatInt(t.native) .. " run by the game, " .. formatInt(t.plain)
+                .. " from plain times, " .. formatInt(t.ready) .. " ready, "
+                .. formatInt(t.unknown) .. " unknown"
+        end
+        local u = toolkit:timerReport("unitbar")
+        if u.total > 0 then
+            lines[#lines + 1] = "unit bars: " .. formatInt(u.total) .. " live, "
+                .. formatInt(u.native) .. " from hidden values, " .. formatInt(u.plain)
+                .. " plain, " .. formatInt(u.unknown) .. " unknown"
+        end
     end
     if state.ignored > 0 then
         lines[#lines + 1] = "  " .. formatInt(state.ignored) .. " more panels ignored (limit "

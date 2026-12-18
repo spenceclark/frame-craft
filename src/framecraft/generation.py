@@ -49,7 +49,7 @@ from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, S
 from langchain_core.messages.ai import UsageMetadata, add_usage
 from langchain_core.runnables import RunnableConfig
 
-from framecraft import config, prompts
+from framecraft import config, gamedata, prompts
 from framecraft.stream import (
     DeltaEvent,
     DoneEvent,
@@ -459,6 +459,7 @@ class _Record:
     output_bytes: int = 0
     first_delta_ms: int | None = None
     assistant: str = "off"
+    game_names: int = 0
     usage: UsageMetadata | None = field(default=None)
 
 
@@ -476,6 +477,7 @@ class GenerationService:
         library: prompts.PromptLibrary | None = None,
         limits: GenerationLimits | None = None,
         brief_builder: BriefBuilder | None = None,
+        game_data: gamedata.GameData | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -483,6 +485,7 @@ class GenerationService:
         self.limits = limits or GenerationLimits()
         self._factory = model_factory
         self._brief_builder = brief_builder
+        self._game_data = game_data
         self._sleep = sleep
         self._clock = clock
         self._library_version = config.LIBRARY_VERSION
@@ -706,7 +709,9 @@ class GenerationService:
                 record.assistant = "used" if brief else "empty"
             except Exception as exc:  # the assistant is optional: generation goes on without it
                 record.assistant = f"failed:{type(exc).__name__}"
-        user = prompts.build_user_message(request.prompt, request.existing_source, brief)
+        names = self._game_data.block(request.prompt) if self._game_data else None
+        record.game_names = names.count("\n") + 1 if names else 0
+        user = prompts.build_user_message(request.prompt, request.existing_source, brief, names)
         return [SystemMessage(content=prepared.system_prompt), HumanMessage(content=user)]
 
     def _elapsed_ms(self, started: float) -> int:

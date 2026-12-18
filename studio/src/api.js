@@ -12,6 +12,7 @@
  * @property {string} created_at
  * @property {string} updated_at
  * @property {"draft" | "deployed" | "modified"} status
+ * @property {string} [prompt]   the description the panel was generated from ("" when unknown)
  */
 
 /**
@@ -166,9 +167,9 @@ export function createApi(fetchImpl) {
             /** @returns {Promise<Panel[]>} */
             list: async () => (await request("GET", "/api/panels")).panels ?? [],
             /** @returns {Promise<Panel>} */
-            create: (/** @type {{ title: string, source: string, enabled: boolean }} */ body) => request("POST", "/api/panels", body),
+            create: (/** @type {{ title: string, source: string, enabled: boolean, prompt?: string }} */ body) => request("POST", "/api/panels", body),
             /** @returns {Promise<Panel>} */
-            update: (/** @type {string} */ id, /** @type {{ title?: string, source?: string, enabled?: boolean }} */ body) =>
+            update: (/** @type {string} */ id, /** @type {{ title?: string, source?: string, enabled?: boolean, prompt?: string }} */ body) =>
                 request("PUT", `/api/panels/${encodeURIComponent(id)}`, body),
             remove: (/** @type {string} */ id) => request("DELETE", `/api/panels/${encodeURIComponent(id)}`),
         },

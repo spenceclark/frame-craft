@@ -86,12 +86,14 @@ class PanelCreateRequest(_Request):
     title: str
     source: str
     enabled: bool = True
+    prompt: str = ""
 
 
 class PanelUpdateRequest(_Request):
     title: str | None = None
     source: str | None = None
     enabled: bool | None = None
+    prompt: str | None = None
 
 
 class TargetRequest(_Request):
@@ -111,6 +113,7 @@ class PanelResponse(BaseModel):
     created_at: str
     updated_at: str
     status: Literal["draft", "deployed", "modified"]
+    prompt: str = ""
 
 
 class PanelListResponse(BaseModel):
@@ -242,7 +245,7 @@ def create_router(service: DeploymentService | None = None) -> APIRouter:
     def create_panel(
         body: PanelCreateRequest, svc: Annotated[DeploymentService, dep]
     ) -> PanelResponse:
-        panel = svc.create_panel(body.title, body.source, enabled=body.enabled)
+        panel = svc.create_panel(body.title, body.source, enabled=body.enabled, prompt=body.prompt)
         return PanelResponse.model_validate(panel)
 
     @api.get("/api/panels/{panel_id}")
@@ -254,7 +257,11 @@ def create_router(service: DeploymentService | None = None) -> APIRouter:
         panel_id: str, body: PanelUpdateRequest, svc: Annotated[DeploymentService, dep]
     ) -> PanelResponse:
         panel = svc.update_panel(
-            panel_id, title=body.title, source=body.source, enabled=body.enabled
+            panel_id,
+            title=body.title,
+            source=body.source,
+            enabled=body.enabled,
+            prompt=body.prompt,
         )
         return PanelResponse.model_validate(panel)
 

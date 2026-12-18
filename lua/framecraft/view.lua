@@ -13,7 +13,9 @@ local View = {}
 View.__index = View
 FC.View = View
 
-local WIDGET_KINDS = { text = true, bar = true, check = true, icon = true, rect = true }
+local WIDGET_KINDS = {
+    text = true, bar = true, check = true, icon = true, rect = true, timer = true, unitbar = true,
+    slider = true }
 
 local function sameColor(a, b)
     if a == b then return true end
@@ -42,6 +44,7 @@ function View.new(opts)
     self.panelId = opts.panelId or "panel"
     self.title = opts.title or "FrameCraft"
     self.onError = opts.onError
+    self.onState = opts.onState
     self.instances = {} -- path -> instance
     self.pass = 0
     self.rootNode = nil
@@ -53,6 +56,7 @@ function View.new(opts)
     self.destroyed = false
     self.finished = false
     self.widgetCount = 0
+    self.kept = {}
     return self
 end
 
@@ -88,6 +92,30 @@ function View:state(inst)
         components[key] = state
     end
     return state
+end
+
+-- A component changed a state variable ($name): the host re-evaluates the program.
+function View:setState(name, value)
+    if self.destroyed then return end
+    if self.onState then self.onState(name, value) else self:invalidate() end
+end
+
+-- Keep the saved state of a node that is not drawn this pass (a hidden tab page) and of every
+-- component inside it, so pruning after the program is complete does not drop it.
+function View:keepState(node, depth)
+    depth = depth or 0
+    if depth > 32 or not Util.isNode(node) then return end
+    local kept = self.kept
+    kept[node.statementId or node.path] = true
+    local props = node.props
+    if type(props) ~= "table" then return end
+    for _, value in pairs(props) do
+        if Util.isNode(value) then
+            self:keepState(value, depth + 1)
+        elseif type(value) == "table" then
+            for i = 1, #value do self:keepState(value[i], depth + 1) end
+        end
+    end
 end
 
 -- Current value of a game topic, subscribing this instance to changes.
@@ -261,6 +289,7 @@ local function pruneState(self)
     if type(components) ~= "table" then return end
     local alive = {}
     for _, inst in pairs(self.instances) do alive[inst.stateKey] = true end
+    for key in pairs(self.kept) do alive[key] = true end
     for key in pairs(components) do
         if not alive[key] then components[key] = nil end
     end
@@ -272,6 +301,7 @@ local function render(self)
     local toolkit = self.toolkit
     if not self.root then self.root = toolkit:createRoot(self.panelId) end
     self.pass = self.pass + 1
+    self.kept = {}
 
     local title, width, children, gap
     if node.type == "Panel" then

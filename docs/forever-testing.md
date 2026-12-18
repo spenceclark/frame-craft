@@ -16,14 +16,15 @@ it to:
 ```
 D:\Blizzard\World of Warcraft\_forever_\Interface\AddOns\FrameCraft\
     FrameCraft.toc          generated: Interface 16001, SavedVariables FrameCraftDB,
-                            X-FrameCraft-Schema 1, X-FrameCraft-Library 1.0.0, then the load order
+                            X-FrameCraft-Schema 1, X-FrameCraft-Library 2.3.0, then the load order
     openui\*.lua            the OpenUI Lang runtime (lua/openui/files.txt)
     Library.lua             the component registry (lua/generated/Library.lua)
     framecraft\*.lua        the shared renderer core (lua/framecraft/files.txt)
     bootstrap.lua           addon helpers, secret-value guard
     persistence.lua         FrameCraftDB validation
     native_toolkit.lua      CreateFrame widgets, pooling, drag, measure, schedule
-    bindings.lua            money / bags / item data source
+    bindings.lua            data source: runs queries, listens to their events and timers
+    queries.lua             the query catalog: player, money, bags, items, professions, reputations, quests, durability
     diagnostic.lua          built-in fallback panel
     probe.lua               /framecraft probe: records the client's API into FrameCraftProbe
     Generated.lua           bundled example (the gathering dashboard from docs/spec.md)
@@ -128,9 +129,10 @@ Status values: `untested`, `pass`, `fail`. Change them in place.
 | C4 | Text | `Materials` is gold and larger (16); no text ends in an unexpected `...`; nothing overlaps | untested |
 | C5 | ProgressBar | not in the bundled example: deploy any panel with `ProgressBar("Label", 30, 120)`; shows `30 / 120` and a quarter-full bar | untested |
 | C6 | Checklist | three rows; clicking the box or its label toggles the tick; the tick texture is visible | untested |
-| C7 | GoldBalance | label left, amount right-aligned in gold, matches the backpack money display | untested |
-| C8 | BagCapacity | `used / total` matches your bags (all equipped bags, backpack included); bar green, orange from 80 %, red from 95 % | untested |
-| C9 | ItemTracker | shows the item name once cached, your carried count over the goal, bar fills; bar turns green at the goal | untested |
+| C7 | `money` query | `Gold: 69g 57s 24c` style text matches the backpack money display | untested |
+| C8 | `bags` query | Bags bar `used / total` matches your bags (all equipped bags, backpack included) | untested |
+| C9 | `items` query | one bar per tracked item with its icon at the left, the item name once cached, your carried count over 50; bar turns green at 50 | untested |
+| C12 | `professions` query (examples/professions.oui) | one bar per profession with its icon, level / max matching the skill window; primary green, secondary blue | untested |
 | C10 | Fonts | all text is readable in the standard game font; no missing-font boxes | untested |
 | C11 | Textures | status bar fill is the standard bar texture, tick box and tick are the standard check box art, nothing is solid green (the client's "missing texture" colour) | untested |
 
@@ -144,6 +146,33 @@ Status values: `untested`, `pass`, `fail`. Change them in place.
 | U4 | Fresh login where a tracked item is not cached | shows `Item <id>` first, then the real name without a reload | untested |
 | U5 | Enter combat with the panel visible | no errors, values keep showing or show `--`; never a wrong `0` | untested |
 | U6 | Loot several things quickly (many bag events) | one smooth update, no error spam, no frame-rate hitch | untested |
+| U7 | "Character sheet with my portrait, and gear and stats on separate tabs": switch tabs, `/reload` | portrait shows your character (not a question mark); only the chosen page shows; the tab is still chosen after `/reload` | untested |
+| U9 | "Bag counts for heavy mageweave bandage, superior healing potion and ice cold milk", then "My active buffs", in and out of combat | the right items (names as typed if not carried); every buff counts down, also in combat; lasting buffs show a full bar; no buff twice | untested |
+| U8 | "Mining tracker ... set the target amount with a slider": drag the slider, `/reload` | the label follows on release, every bar's maximum changes, the value survives `/reload`; no error from `SetThumbTexture` or `SetObeyStepOnDrag` | untested |
+
+### 5.3b Every query (generate a panel per row in Studio, deploy, `/reload`)
+
+Rows marked "classic global" read a function the probe found but whose return layout is not in the
+client's `/api` docs; those are the most likely to show empty or zero values.
+
+| # | Query | Request to try | Expected | Status |
+|---|---|---|---|---|
+| Q1 | `player` | "level and experience with rested" | level, xp / xpMax as in the XP bar | untested |
+| Q2 | `skills` | "my weapon skills and defense" | ranks and +bonus as in the Skills tab; defense total | Spencer: matches (18 Dec 2026) |
+| Q3 | `reputations` | "my reputations" | standings and progress as in the reputation tab | untested |
+| Q4 | `quests` | "my quests with objectives" | quest titles, objectives `have / need` | untested |
+| Q5 | `durability` | "gear durability" | percentages as in the armour figure | untested |
+| Q6 | `equipment` (classic global: GetInventoryItemID, GetAverageItemLevel) | "my gear with item levels, coloured by quality" | every worn item, quality colours, average item level | untested |
+| Q7 | `currencies` | "my currencies" | as in the currency tab | untested |
+| Q8 | `auras` | "my buffs with time left" | buffs count down each second out of combat; in combat no error. Not yet on native timers: auras the client hides in combat read as missing or unknown | untested |
+| Q9 | `cooldowns` + `Timer` | "cooldowns for Hammer of Justice and Lay on Hands" | Timer bars fill as the cooldown runs, time text counts down, "Ready" when done; in combat the bars and text keep counting and ready/on-cooldown colours stay right; `/framecraft status` shows "timers: N live, N run by the game" | Spencer, 18 Dec 2026: works in and out of combat after the userdata fix (library 2.1.0); before Timer every in-combat row read "Hidden" |
+| Q10 | `group` + `UnitBar` | "party frames with health and role" (in a party) | members listed, health bars move in and out of combat, dead members marked; status shows "unit bars: N live, N from hidden values" in combat | untested |
+| Q11 | `lockouts` (classic global: GetSavedInstanceInfo) | "raid lockouts" | as in the Raid Info window | untested |
+| Q12 | `location`, `time` | "zone, coordinates, server time and daily reset" | coordinates change as you walk; reset counts down | untested |
+| Q13 | `stats` + `UnitBar` | "character stats with health and mana bars" | numbers as in the character sheet; health and mana bars move in combat; stats never drop to 0 in combat | Spencer, 18 Dec 2026: health and mana UnitBars draw from hidden values (player health is secret even out of combat); the model drew stats as bars with maximum 1, fixed in the prompt |
+| Q14 | `pvp`, `currencies` | "honor and kills" | honorable kills, Honor Points | untested |
+| Q15 | `friends` (classic global: GetGuildRosterInfo for guild) | "online guild members" | names, levels, zones of online members | untested |
+| Q16 | `pet` (classic global: GetPetExperience) + `UnitBar`, `mail` (GetLatestThreeSenders) | "pet status and new mail" | pet level and xp, pet health bar (`--` with no pet); mail senders | untested |
 
 ### 5.4 Drag, lock, visibility, persistence
 
@@ -234,6 +263,10 @@ rely on that no page states):**
 | A template-less `CheckButton` receives `OnClick` for a left click | native_toolkit.lua | tick boxes do not react; the toolkit keeps the checked state itself, so the client's own toggle order does not matter |
 | `FontString:GetWrappedWidth` | measureText (only if the method exists) | falls back to `GetStringWidth` |
 | `"HIGHLIGHT"` draw layer texture on the tick box, `Interface\Buttons\UI-CheckBox-Highlight` | check widget | no hover glow, or a green square on hover |
+| Native look (Dec 2026): window border cut from `Interface\Tooltips\UI-Tooltip-Border` with the eight-number `SetTexCoord` and tinted with `SetVertexColor` (DandersFrames does the same on this client) | root windows | border pieces scrambled or missing; the window itself still works |
+| `FontString:SetShadowOffset` / `SetShadowColor` (BagSmith uses them) | every text | text without its drop shadow |
+| `CheckButton:SetNormalTexture` / `SetPushedTexture` without a template (Spy does this on this client) | check widget | no tick box art, or no pressed state |
+| Slider track from `Interface\Buttons\UI-SliderBar-Border` and `UI-SliderBar-Background` (AceGUI's slider) | slider widget | plain track or a green bar behind the thumb |
 | `Interface\MoneyFrame\UI-SilverIcon`, `UI-CopperIcon`, `Interface\Icons\INV_Misc_Bag_08` | icon allowlist (not used by any P0 component) | green square for that icon name |
 | `GameFontNormal` font object | last-resort font fallback only | unreachable unless both font files are missing |
 | `"||"` draws a literal pipe in a FontString and in chat | every text that comes from a panel definition | panel text containing a pipe shows it doubled |

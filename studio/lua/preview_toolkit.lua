@@ -14,7 +14,8 @@
 --   props.text    id, text, size, align, wrap, r, g, b, a      r == nil: theme default colour
 --   props.bar     id, value, max, text, r, g, b, a
 --   props.check   id, label, checked
---   props.icon    id, texture, itemId, size
+--   props.icon    id, texture, itemId, size, countdown   countdown: the time left on the
+--                                                        icon ("2m", "45"), or nil
 --   props.rect    id, r, g, b, a
 --   rect          id, x, y, width, height        content coordinates, origin top left
 --   on            id, event                      the page should report this event for the widget
@@ -29,8 +30,9 @@ local Toolkit = {}
 Toolkit.__index = Toolkit
 Studio.PreviewToolkit = Toolkit
 
-local KINDS = { text = true, bar = true, check = true, icon = true, rect = true }
-local EVENTS = { toggle = true, click = true }
+local KINDS = { text = true, bar = true, check = true, icon = true, rect = true, timer = true,
+    unitbar = true, slider = true }
+local EVENTS = { toggle = true, click = true, change = true }
 local ALIGN = { left = "left", center = "center", right = "right" }
 local DEFAULT_TEXT_SIZE = 12
 
@@ -53,12 +55,17 @@ local function text(value)
 end
 
 -- host: { send = function(op, id, ...) end }
-function Toolkit.new(host)
+-- opts.readTimer(key) -> { status, remaining, total, fill } for timer widgets (the mock
+-- character's MockData:timer); without it every timer reads unknown.
+-- opts.readUnit(key) -> { status = "known", value, max } for unit bars (MockData:unit).
+function Toolkit.new(host, opts)
     if type(host) ~= "table" or type(host.send) ~= "function" then
         error("PreviewToolkit.new needs a host with a send function", 2)
     end
     local self = setmetatable({}, Toolkit)
     self.host = host
+    self.readTimer = type(opts) == "table" and opts.readTimer or nil
+    self.readUnit = type(opts) == "table" and opts.readUnit or nil
     self.nextId = 0
     self.roots = {}     -- id -> root handle
     self.widgets = {}   -- id -> widget handle
@@ -149,7 +156,9 @@ function Toolkit:create(root, kind, key)
     local widget = { id = newId(self), kind = kind, key = key, root = root, handlers = {} }
     self.widgets[widget.id] = widget
     self.widgetCount = self.widgetCount + 1
-    self.host.send("create", widget.id, root.id, kind, text(key))
+    -- A timer is drawn as a bar: the browser has no game timers, only the mock's numbers.
+    local drawn = (kind == "timer" or kind == "unitbar") and "bar" or kind
+    self.host.send("create", widget.id, root.id, drawn, text(key))
     return widget
 end
 
@@ -162,6 +171,14 @@ function SETTERS.text(self, widget, props)
         ALIGN[props.align] or "left", props.wrap == true, r, g, b, a)
 end
 
+function SETTERS.slider(self, widget, props)
+    local low = isNumber(props.min) and props.min or 0
+    local high = isNumber(props.max) and props.max or low + 1
+    local step = isNumber(props.step) and props.step or 0
+    local value = isNumber(props.value) and props.value or low
+    self.host.send("props.slider", widget.id, value, low, high, step)
+end
+
 function SETTERS.bar(self, widget, props)
     local value = isNumber(props.value) and props.value or 0
     local max = isNumber(props.max) and props.max or 0
@@ -170,15 +187,79 @@ function SETTERS.bar(self, widget, props)
     self.host.send("props.bar", widget.id, value, max, label, r, g, b, a)
 end
 
+-- The timer state has the shape of the game's Addon.Timers.read, with plain numbers only.
+local function timerText(seconds)
+    local fns = ns.FrameCraft.Functions
+    return fns.Duration({ seconds = math.ceil(seconds) })
+end
+
+function SETTERS.timer(self, widget, props)
+    local state
+    local read = self.readTimer
+    if type(read) == "function" and type(props.timer) == "string" then
+        local ok, result = pcall(read, props.timer)
+        if ok and type(result) == "table" then state = result end
+    end
+    local r, g, b, a = color(props.color)
+    local status = state and state.status
+    local value, max, label = 0, 1, "--"
+    if status == "ready" then
+        value, label = 1, "Ready"
+    elseif status == "steady" then
+        value, label = 1, ""
+    elseif status == "running" and isNumber(state.remaining) and isNumber(state.total)
+        and state.total > 0 then
+        max = state.total
+        value = state.fill and state.total - state.remaining or state.remaining
+        label = timerText(state.remaining)
+    end
+    self.host.send("props.bar", widget.id, value, max, label, r, g, b, a)
+end
+
+function SETTERS.unitbar(self, widget, props)
+    local state
+    local read = self.readUnit
+    if type(read) == "function" and type(props.unit) == "string" then
+        local ok, result = pcall(read, props.unit)
+        if ok and type(result) == "table" then state = result end
+    end
+    local r, g, b, a = color(props.color)
+    if state and state.status == "known" and isNumber(state.value) and isNumber(state.max) then
+        local top = math.max(state.max, 1)
+        local int = ns.FrameCraft.Util.int
+        self.host.send("props.bar", widget.id, math.min(math.max(state.value, 0), top), top,
+            int(state.value) .. " / " .. int(top), r, g, b, a)
+    else
+        self.host.send("props.bar", widget.id, 0, 1, "--", r, g, b, a)
+    end
+end
+
 function SETTERS.check(self, widget, props)
     self.host.send("props.check", widget.id, text(props.label), props.checked == true)
 end
 
 function SETTERS.icon(self, widget, props)
     local texture = type(props.texture) == "string" and props.texture or nil
+    if type(props.portrait) == "string" then texture = "portrait of " .. props.portrait end
     local itemId = isNumber(props.itemId) and props.itemId or nil
     local size = isNumber(props.size) and props.size or nil
-    self.host.send("props.icon", widget.id, texture, itemId, size)
+    -- An icon with a timer key: the time left, written as the game writes it on a cooldown.
+    local countdown
+    local read = self.readTimer
+    if type(read) == "function" and type(props.timer) == "string" and props.timer ~= "" then
+        local ok, state = pcall(read, props.timer)
+        if ok and type(state) == "table" and state.status == "running" and isNumber(state.remaining) then
+            local left = math.max(math.ceil(state.remaining), 0)
+            if left >= 3600 then
+                countdown = string.format("%dh", math.ceil(left / 3600))
+            elseif left >= 60 then
+                countdown = string.format("%dm", math.ceil(left / 60))
+            else
+                countdown = string.format("%d", left)
+            end
+        end
+    end
+    self.host.send("props.icon", widget.id, texture, itemId, size, countdown)
 end
 
 function SETTERS.rect(self, widget, props)
@@ -275,6 +356,9 @@ function Toolkit:dispatch(id, event, arg)
     if not handler then return false end
     if event == "toggle" then
         handler(arg == true)
+    elseif event == "change" then
+        if not isNumber(arg) then return false end
+        handler(arg)
     else
         handler()
     end

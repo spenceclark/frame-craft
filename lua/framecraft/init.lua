@@ -97,3 +97,46 @@ function FC.isDeployable(result)
     end
     return true
 end
+
+-- The library's custom functions (library-spec.json schema.functions), for every host: the game,
+-- the Studio preview and the server-side validator. Arguments arrive by name, already checked
+-- against the declared params.
+local Functions = {}
+FC.Functions = Functions
+
+-- @Money(copper): "74g 87s 34c". Negative amounts keep their sign.
+function Functions.Money(args)
+    local copper = args.copper
+    if type(copper) ~= "number" or copper ~= copper then return "?" end
+    if copper < 0 then return "-" .. Util.money(-copper) end
+    return Util.money(copper)
+end
+
+-- @Duration(seconds): "2h 05m", "4m 09s", "45s", "3d 4h".
+function Functions.Duration(args)
+    local s = args.seconds
+    if type(s) ~= "number" or s ~= s or s == math.huge then return "?" end
+    if s < 0 then s = 0 end
+    s = math.floor(s)
+    local days = math.floor(s / 86400)
+    local hours = math.floor((s % 86400) / 3600)
+    local minutes = math.floor((s % 3600) / 60)
+    local seconds = s % 60
+    if days > 0 then return Util.int(days) .. "d " .. Util.int(hours) .. "h" end
+    if hours > 0 then return Util.int(hours) .. "h " .. string.format("%02d", minutes) .. "m" end
+    if minutes > 0 then return Util.int(minutes) .. "m " .. string.format("%02d", seconds) .. "s" end
+    return Util.int(seconds) .. "s"
+end
+
+-- @Percent(value, maximum): "75%", rounded down so 99.6% never reads 100%. "0%" when maximum is
+-- not above 0.
+function Functions.Percent(args)
+    local value, maximum = args.value, args.maximum
+    if type(value) ~= "number" or type(maximum) ~= "number" or maximum <= 0
+        or value ~= value or maximum ~= maximum then
+        return "0%"
+    end
+    local p = math.floor(value / maximum * 100)
+    if p < 0 then p = 0 end
+    return Util.int(p) .. "%"
+end

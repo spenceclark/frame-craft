@@ -11,56 +11,41 @@
     <header class="topbar">
         <div class="brand">
             <h1>FrameCraft Studio</h1>
-            <p>Describe a panel. Lua renders it as it streams. Deploy it to World of Warcraft.</p>
+            <p>Describe a panel, watch it take shape, then send it to World of Warcraft.</p>
         </div>
         <div class="chips" id="status-chips" aria-live="polite"></div>
     </header>
 
     <div id="boot-banner" class="banner" hidden></div>
 
+    <!-- Developer views (example replays, stream timings, mock character, source, diagnostics)
+         stay in the page but are hidden. Open Studio with ?dev in the address to show them. -->
     <main class="layout">
-        <section class="column" aria-label="Create and manage">
+        <section class="column sidebar" aria-label="Create and manage">
             <div class="card">
                 <h2>Describe your panel</h2>
-                <textarea id="prompt" rows="4" maxlength="4000" aria-label="Describe the panel you want"
+                <textarea id="prompt" rows="5" maxlength="4000" aria-label="Describe the panel you want"
                     placeholder="A compact panel with my gold, bag space, mithril ore progress and a checklist for tonight."></textarea>
                 <label class="inline"><input type="checkbox" id="edit-mode" disabled>
-                    <span>Change the current panel (its source is sent along as the starting point)</span></label>
+                    <span>Change the panel in the preview instead of starting over</span></label>
                 <label class="field"><span>Model</span><select id="model" disabled></select></label>
                 <p id="generation-note" class="note" hidden></p>
                 <div class="actions">
                     <button id="generate" class="primary" disabled>Generate</button>
                     <button id="cancel" disabled>Cancel</button>
+                    <span class="hint">Ctrl+Enter</span>
                 </div>
             </div>
 
             <div class="card">
-                <h2>Examples <span class="tag">replay, no key needed</span></h2>
-                <p class="note">Checked-in programs, fed to the same Lua runtime in small chunks. This is a replay of a
-                    finished file, not a model stream.</p>
-                <ul id="examples" class="rows"></ul>
-            </div>
-
-            <div class="card">
-                <h2>Panel library</h2>
-                <label class="field"><span>Title</span><input id="save-title" type="text" maxlength="80" placeholder="Panel title"></label>
-                <div class="actions">
-                    <button id="save-new" disabled>Save as new panel</button>
-                    <button id="save-update" disabled hidden>Update</button>
-                    <button id="discard" disabled>Clear preview</button>
-                </div>
-                <p id="save-note" class="note"></p>
+                <h2>Your panels</h2>
                 <div id="save-error" class="problem" hidden></div>
                 <ul id="panels" class="rows"></ul>
             </div>
 
-            <div class="card">
-                <h2>Deploy to WoW</h2>
-                <div id="target-view" class="target"></div>
-                <div class="actions">
-                    <input id="target-path" type="text" maxlength="1024" spellcheck="false"
-                        placeholder="…\Interface\AddOns\FrameCraft" aria-label="FrameCraft addon folder">
-                    <button id="target-set">Use this folder</button>
+            <div class="card deploy-card">
+                <div class="card-head">
+                    <h2>Send to World of Warcraft</h2>
                 </div>
                 <div class="actions">
                     <button id="deploy" class="primary" disabled>Deploy to WoW</button>
@@ -69,22 +54,47 @@
                 <p id="deploy-note" class="note"></p>
                 <div id="deploy-result" class="result" hidden></div>
                 <div id="deploy-error" class="problem" hidden></div>
+                <details id="target-details" class="target-details">
+                    <summary>Addon folder <span id="target-summary" class="chip" hidden></span></summary>
+                    <div id="target-view" class="target"></div>
+                    <div class="actions">
+                        <input id="target-path" type="text" maxlength="1024" spellcheck="false"
+                            placeholder="…\Interface\AddOns\FrameCraft" aria-label="FrameCraft addon folder">
+                        <button id="target-set">Use this folder</button>
+                    </div>
+                </details>
+            </div>
+
+            <div class="card dev-only" hidden>
+                <h2>Examples <span class="tag">replay, no key needed</span></h2>
+                <p class="note">Checked-in programs, fed to the same Lua runtime in small chunks. This is a replay of a
+                    finished file, not a model stream.</p>
+                <ul id="examples" class="rows"></ul>
             </div>
         </section>
 
-        <section class="column" aria-label="Live preview">
+        <section class="column main" aria-label="Preview">
             <div class="card preview-card">
                 <div class="card-head">
-                    <h2>Live preview</h2>
-                    <span class="badge mock" title="Gold, bags and item counts in the preview come from a fixture, not from your character.">MOCK DATA</span>
+                    <h2>Preview</h2>
+                    <span class="chip sample" title="Gold, bags and item counts in the preview come from a sample character, not from yours. In the game the panel shows your own character.">sample character</span>
                     <span id="run-status" class="chip" hidden></span>
                 </div>
-                <p id="run-label" class="note">Nothing is running. Generate a panel or replay an example.</p>
+                <p id="run-label" class="note">Describe a panel and press Generate, or load one of your saved panels.</p>
                 <div id="stage" class="stage" aria-label="Preview window rendered by the Lua runtime"></div>
-                <dl id="timings" class="timings"></dl>
+                <dl id="timings" class="timings dev-only" hidden></dl>
                 <div id="run-message" class="problem" hidden></div>
+
+                <div class="save-bar">
+                    <label class="save-title"><span>Name</span><input id="save-title" type="text" maxlength="80" placeholder="Panel name"></label>
+                    <button id="save-new" disabled>Save as new panel</button>
+                    <button id="save-update" disabled hidden>Update</button>
+                    <button id="discard" disabled>Clear</button>
+                </div>
+                <p id="save-note" class="note"></p>
             </div>
-            <div class="card">
+
+            <div class="card dev-only" hidden>
                 <div class="card-head">
                     <h2>Mock character</h2>
                     <span class="badge mock">MOCK DATA</span>
@@ -95,7 +105,7 @@
             </div>
         </section>
 
-        <section class="column" aria-label="Source and diagnostics">
+        <section class="column dev-only" aria-label="Source and diagnostics" hidden>
             <div class="card">
                 <div class="card-head">
                     <h2>OpenUI Lang</h2>
@@ -112,7 +122,7 @@
     </main>
 
     <footer class="foot">
-        <span>Live generation happens in this Lua preview. The game loads a deployed panel when you type <code>/reload</code>.</span>
+        <span>After you deploy, type <code>/reload</code> in the game to load your panels.</span>
     </footer>
 
     <!-- The Lua VM (wasmoon, MIT), vendored: no CDN, works offline. Defines globalThis.wasmoon. -->

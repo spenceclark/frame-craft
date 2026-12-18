@@ -2,13 +2,13 @@
 local _, ns = ...
 ns.generated = {
     schemaVersion = 1,
-    libraryVersion = "1.0.0",
+    libraryVersion = "2.3.0",
     revision = "bundled-example-1",
     panels = {
         {
             id = "8d23053c-a085-52de-a0d2-46efdc4692b7",
             title = "Gathering dashboard",
-            source = "root = Panel(\"Gathering dashboard\", [overview, materials, goals], 320)\noverview = Row([gold, bags])\ngold = GoldBalance(\"Gold\")\nbags = BagCapacity(\"Bags\")\nmaterials = Column([heading, ore, stone])\nheading = Text(\"Materials\", 16, \"gold\")\nore = ItemTracker(3858, 50)\nstone = ItemTracker(7912, 20)\ngoals = Checklist(\"Tonight\", [\"Visit trainer\", \"Gather materials\", \"Check mail\"])\n",
+            source = "root = Panel(\"Gathering dashboard\", [overview, materials, goals], 320)\noverview = Row([gold, bagSpace])\ngold = Text(\"Gold: \" + @Money(money.copper), 12, \"gold\")\nbagSpace = ProgressBar(\"Bags\", bags.used, bags.total)\nmaterials = Column([heading, tracked])\nheading = Text(\"Materials\", 16)\ntracked = Column(@Each(items.rows, \"i\", ProgressBar(i.name, i.count, 50, i.count >= 50 ? \"green\" : \"blue\", i.icon)))\ngoals = Checklist(\"Tonight\", [\"Visit trainer\", \"Gather materials\", \"Check mail\"])\nmoney = Query(\"money\", {}, {copper: 0})\nbags = Query(\"bags\", {}, {used: 0, free: 0, total: 1, rows: []})\nitems = Query(\"items\", {itemIds: [3858, 7912]}, {rows: []})\n",
         },
     },
 }

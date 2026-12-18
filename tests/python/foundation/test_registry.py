@@ -31,12 +31,25 @@ def test_framecraft_signatures() -> None:
         "Panel": "Panel(title: string, children: any[], width?: number)",
         "Column": "Column(children: any[], gap?: number)",
         "Row": "Row(children: any[], gap?: number)",
-        "Text": "Text(content: string, size?: number, color?: string)",
-        "ProgressBar": "ProgressBar(label: string, value: number, maximum: number, color?: string)",
+        "Text": "Text(content: string, size?: number, color?: string, icon?: number)",
+        "ProgressBar": (
+            "ProgressBar(label: string, value: number, maximum: number, color?: string, "
+            "icon?: number)"
+        ),
+        "Timer": "Timer(label: string, timer: string, color?: string, icon?: number)",
+        "UnitBar": (
+            'UnitBar(label: string, unit: string, kind?: "health" | "power", color?: string, '
+            "icon?: number)"
+        ),
         "Checklist": "Checklist(title: string, items: string[])",
-        "GoldBalance": "GoldBalance(label?: string)",
-        "BagCapacity": "BagCapacity(label?: string)",
-        "ItemTracker": "ItemTracker(itemId: number, goal: number)",
+        "Grid": "Grid(children: any[], columns?: number, gap?: number)",
+        "Tabs": "Tabs(tabs: string[], children: any[])",
+        "Icon": "Icon(icon?: number, size?: number, label?: string, timer?: string)",
+        "CharacterPortrait": "CharacterPortrait(unit?: string, size?: number)",
+        "Slider": (
+            "Slider(label: string, value: $binding<number>, min: number, max: number, "
+            "step?: number)"
+        ),
     }
     assert all(info.category in registry.CATEGORIES for info in registry.components(spec))
     assert all(info.example for info in registry.components(spec))
@@ -91,9 +104,40 @@ def test_normalize_framecraft_constraints() -> None:
     assert panel["width"]["required"] is False
     text = {prop["name"]: prop for prop in components["Text"]["props"]}
     assert text["color"]["schema"]["format"] == "color"
-    tracker = {prop["name"]: prop for prop in components["ItemTracker"]["props"]}
-    assert tracker["itemId"]["schema"]["integer"] is True
+    assert text["icon"]["schema"]["integer"] is True
     assert components["Checklist"]["category"] == "interactive"
+    tools = cast(dict[str, dict[str, Any]], lib["tools"])
+    assert list(tools) == [
+        "player",
+        "money",
+        "bags",
+        "items",
+        "professions",
+        "skills",
+        "reputations",
+        "quests",
+        "durability",
+        "equipment",
+        "currencies",
+        "auras",
+        "cooldowns",
+        "group",
+        "lockouts",
+        "location",
+        "time",
+        "stats",
+        "pvp",
+        "friends",
+        "pet",
+        "mail",
+    ]
+    assert tools["money"]["args"] == []
+    names, item_ids = tools["items"]["args"]
+    assert (names["name"], item_ids["name"]) == ("names", "itemIds")
+    assert names["required"] is False and item_ids["required"] is False
+    assert item_ids["schema"]["maxItems"] == 20
+    functions = cast(dict[str, dict[str, Any]], lib["functions"])
+    assert sorted(functions) == ["Duration", "Money", "Percent"]
 
 
 def test_generated_files_are_current() -> None:
@@ -111,7 +155,18 @@ def test_generated_files_are_current() -> None:
 def test_generated_lua_loads_and_matches(version: str) -> None:
     host = LuaHost(cast(Any, version), groups=("library",))
     loaded = host.to_python(host.ns["FrameCraftLibrary"])
-    assert loaded == registry.normalize(registry.load_spec())
+    assert loaded == _empty_lists_as_tables(registry.normalize(registry.load_spec()))
+
+
+def _empty_lists_as_tables(value: object) -> object:
+    """An empty Lua table reads back as {}: a tool without arguments has ``args = {}``."""
+    if isinstance(value, list):
+        items = cast(list[object], value)
+        return [_empty_lists_as_tables(item) for item in items] if items else {}
+    if isinstance(value, dict):
+        mapping = cast(dict[str, object], value)
+        return {key: _empty_lists_as_tables(item) for key, item in mapping.items()}
+    return value
 
 
 def _bad_root(spec: dict[str, Any]) -> None:

@@ -302,6 +302,25 @@ def normalize(spec: Spec) -> dict[str, object]:
         params = _mapping(action.get("params", {}), f"actions.{name}.params")
         actions_out[name] = {"params": _normalize_props(spec, params, f"actions.{name}.params")}
     out["actions"] = actions_out
+
+    tools = spec.get("tools")
+    if tools is not None:
+        if not isinstance(tools, list):
+            raise RegistryError("tools must be a list of tool descriptors")
+        tools_out: dict[str, object] = {}
+        for index, raw in enumerate(cast(list[object], tools)):
+            tool = _mapping(raw, f"tools[{index}]")
+            name = tool.get("name")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][A-Za-z0-9]*", name):
+                raise RegistryError(f"tools[{index}].name must be a camelCase identifier")
+            if name in tools_out:
+                raise RegistryError(f"tools[{index}]: duplicate tool {name!r}")
+            input_schema = _mapping(tool.get("inputSchema", {}), f"tools.{name}.inputSchema")
+            tools_out[name] = {
+                "name": name,
+                "args": _normalize_props(spec, input_schema, f"tools.{name}.inputSchema"),
+            }
+        out["tools"] = tools_out
     return out
 
 

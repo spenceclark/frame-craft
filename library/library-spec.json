@@ -1,6 +1,6 @@
 {
   "id": "framecraft",
-  "version": "1.0.0",
+  "version": "2.3.0",
   "root": "Panel",
   "schema": {
     "properties": {
@@ -19,17 +19,29 @@
       "ProgressBar": {
         "$ref": "#/$defs/ProgressBar"
       },
+      "Timer": {
+        "$ref": "#/$defs/Timer"
+      },
+      "UnitBar": {
+        "$ref": "#/$defs/UnitBar"
+      },
       "Checklist": {
         "$ref": "#/$defs/Checklist"
       },
-      "GoldBalance": {
-        "$ref": "#/$defs/GoldBalance"
+      "Grid": {
+        "$ref": "#/$defs/Grid"
       },
-      "BagCapacity": {
-        "$ref": "#/$defs/BagCapacity"
+      "Tabs": {
+        "$ref": "#/$defs/Tabs"
       },
-      "ItemTracker": {
-        "$ref": "#/$defs/ItemTracker"
+      "Icon": {
+        "$ref": "#/$defs/Icon"
+      },
+      "CharacterPortrait": {
+        "$ref": "#/$defs/CharacterPortrait"
+      },
+      "Slider": {
+        "$ref": "#/$defs/Slider"
       }
     },
     "$defs": {
@@ -63,13 +75,13 @@
       },
       "Column": {
         "type": "object",
-        "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6.",
+        "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6. Holds up to 60 children, so it suits a list built with @Each.",
         "x-category": "layout",
         "x-example": "materials = Column([heading, ore, stone])",
         "properties": {
           "children": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 60,
             "items": {
               "$ref": "#/$defs/Child"
             }
@@ -109,7 +121,7 @@
       },
       "Text": {
         "type": "object",
-        "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100.",
+        "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100. icon is a game icon id from a query row, drawn before the text.",
         "x-category": "display",
         "x-example": "heading = Text(\"Materials\", 16, \"gold\")",
         "properties": {
@@ -126,6 +138,11 @@
             "type": "string",
             "format": "color",
             "maxLength": 16
+          },
+          "icon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999999
           }
         },
         "required": [
@@ -134,7 +151,7 @@
       },
       "ProgressBar": {
         "type": "object",
-        "description": "A labelled bar for a fixed amount you state yourself, shown as value / maximum. maximum must be above 0. For live game values use BagCapacity or ItemTracker instead. color as for Text.",
+        "description": "A labelled bar shown as value / maximum, for progress toward a real limit: a fixed goal, or a value and its maximum read from a query (for example p.level and p.max). maximum must be above 0. A number with no maximum (a stat, a count, a chance) is Text, never a bar with an invented maximum such as 1 or 100. color as for Text. icon is a game icon id taken from a query row (such as p.icon), drawn left of the bar.",
         "x-category": "display",
         "x-example": "weekly = ProgressBar(\"Weekly quests\", 3, 8, \"green\")",
         "properties": {
@@ -156,12 +173,84 @@
             "type": "string",
             "format": "color",
             "maxLength": 16
+          },
+          "icon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999999
           }
         },
         "required": [
           "label",
           "value",
           "maximum"
+        ]
+      },
+      "Timer": {
+        "type": "object",
+        "description": "A labelled bar the game itself counts down, for a timer key taken from a query row (such as c.timer from cooldowns). It keeps counting in combat, when addons cannot read the times, and shows the time left, Ready when done, or -- when the game hides it. The only way to show how long a cooldown has left. color as for Text. icon as for ProgressBar.",
+        "x-category": "display",
+        "x-example": "timers = Column(@Each(cd.rows, \"c\", Timer(c.name, c.timer, \"orange\", c.icon)))",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "timer": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "color": {
+            "type": "string",
+            "format": "color",
+            "maxLength": 16
+          },
+          "icon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999999
+          }
+        },
+        "required": [
+          "label",
+          "timer"
+        ]
+      },
+      "UnitBar": {
+        "type": "object",
+        "description": "A labelled bar of a unit's health or power that the game fills itself, so it stays right in combat when addons cannot read the numbers. unit is player, target, pet, focus, party1 to party4 or raid1 to raid40, or a row's unit field (such as m.unit from group). kind is health (default) or power (mana, rage or energy). Shows value / maximum, or -- when the unit is not there. color as for Text; default green for health, blue for power. icon as for ProgressBar.",
+        "x-category": "display",
+        "x-example": "hp = UnitBar(\"Health\", \"player\", \"health\")",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "health",
+              "power"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "format": "color",
+            "maxLength": 16
+          },
+          "icon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999999
+          }
+        },
+        "required": [
+          "label",
+          "unit"
         ]
       },
       "Checklist": {
@@ -189,54 +278,6 @@
           "items"
         ]
       },
-      "GoldBalance": {
-        "type": "object",
-        "description": "The current character's money as gold, silver and copper; updates live. label defaults to Gold.",
-        "x-category": "game",
-        "x-example": "gold = GoldBalance(\"Gold\")",
-        "properties": {
-          "label": {
-            "type": "string",
-            "maxLength": 40
-          }
-        },
-        "required": []
-      },
-      "BagCapacity": {
-        "type": "object",
-        "description": "A bar of occupied bag slots out of total bag slots; updates live. label defaults to Bags.",
-        "x-category": "game",
-        "x-example": "bags = BagCapacity(\"Bags\")",
-        "properties": {
-          "label": {
-            "type": "string",
-            "maxLength": 40
-          }
-        },
-        "required": []
-      },
-      "ItemTracker": {
-        "type": "object",
-        "description": "A bar of how many of one item the character carries against a goal; updates live and shows the item's name. itemId is the numeric game item id; only use ids the user gave or that you are sure of. goal is the target count, 1 to 100000.",
-        "x-category": "game",
-        "x-example": "ore = ItemTracker(3858, 50)",
-        "properties": {
-          "itemId": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9999999
-          },
-          "goal": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100000
-          }
-        },
-        "required": [
-          "itemId",
-          "goal"
-        ]
-      },
       "Child": {
         "anyOf": [
           {
@@ -252,21 +293,222 @@
             "$ref": "#/$defs/ProgressBar"
           },
           {
+            "$ref": "#/$defs/Timer"
+          },
+          {
+            "$ref": "#/$defs/UnitBar"
+          },
+          {
             "$ref": "#/$defs/Checklist"
           },
           {
-            "$ref": "#/$defs/GoldBalance"
+            "$ref": "#/$defs/Grid"
           },
           {
-            "$ref": "#/$defs/BagCapacity"
+            "$ref": "#/$defs/Tabs"
           },
           {
-            "$ref": "#/$defs/ItemTracker"
+            "$ref": "#/$defs/Icon"
+          },
+          {
+            "$ref": "#/$defs/CharacterPortrait"
+          },
+          {
+            "$ref": "#/$defs/Slider"
           }
+        ]
+      },
+      "Grid": {
+        "type": "object",
+        "description": "Places children in rows of equal cells, columns per row (1 to 4, default 2). Use for many small items of the same kind, such as a grid of Icons or short stat lines; use Row for two to four items. gap as for Row.",
+        "x-category": "layout",
+        "x-example": "gearGrid = Grid(@Each(gear.rows, \"e\", Icon(e.icon, 32, e.slot)), 4)",
+        "properties": {
+          "children": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          },
+          "columns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "gap": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 32
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "Tabs": {
+        "type": "object",
+        "description": "Pages the player switches between with a row of tab names; only the chosen page is shown and the choice is saved. tabs are the names, children the pages in the same order (one component each, usually a Column). Two to five tabs. Use it when a panel would otherwise be too long, not for a few lines.",
+        "x-category": "layout",
+        "x-example": "pages = Tabs([\"Gear\", \"Stats\"], [gearPage, statsPage])",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 24
+            }
+          },
+          "children": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          }
+        },
+        "required": [
+          "tabs",
+          "children"
+        ]
+      },
+      "Icon": {
+        "type": "object",
+        "description": "A game icon as a square, with an optional caption under it. icon is a game icon id taken from a query row (such as e.icon); a question mark is drawn while it is missing. size 12 to 64, default 24. timer is a timer key from the same row (such as a.timer from auras or c.timer from cooldowns): the game then darkens the icon as the time runs and counts the seconds on it, also in combat. Good inside a Grid or a Row; for buffs or cooldowns shown as icons, always pass the timer.",
+        "x-category": "display",
+        "x-example": "slotIcon = Icon(e.icon, 32, e.slot)",
+        "properties": {
+          "icon": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999999
+          },
+          "size": {
+            "type": "number",
+            "minimum": 12,
+            "maximum": 64
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "timer": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": []
+      },
+      "CharacterPortrait": {
+        "type": "object",
+        "description": "The game's own round portrait of a unit, drawn by the client. unit as for UnitBar, default player; size 24 to 128, default 64. Put it in a Row beside the name and level.",
+        "x-category": "display",
+        "x-example": "face = CharacterPortrait(\"player\", 64)",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "size": {
+            "type": "number",
+            "minimum": 24,
+            "maximum": 128
+          }
+        },
+        "required": []
+      },
+      "Slider": {
+        "type": "object",
+        "description": "A slider the player drags to pick a number between min and max (step default 1). value is a state variable declared with a default, such as $goal = 50; other components read it (ProgressBar(i.name, i.count, $goal)), and the choice is saved. The label shows the current value.",
+        "x-category": "interactive",
+        "x-example": "goalPicker = Slider(\"Goal per item\", $goal, 10, 200, 10)",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "value": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "min",
+          "max"
         ]
       }
     },
-    "functions": {},
+    "functions": {
+      "Money": {
+        "description": "Copper as text in gold, silver and copper, such as 74g 87s 34c.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "copper": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "copper"
+          ]
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Duration": {
+        "description": "Seconds as short text, such as 2h 05m or 45s.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "seconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "seconds"
+          ]
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Percent": {
+        "description": "value out of maximum as a whole percentage, such as 75%.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "maximum": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "maximum"
+          ]
+        },
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
     "actions": {}
   },
   "components": {
@@ -276,35 +518,51 @@
     },
     "Column": {
       "signature": "Column(children: any[], gap?: number)",
-      "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6."
+      "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6. Holds up to 60 children, so it suits a list built with @Each."
     },
     "Row": {
       "signature": "Row(children: any[], gap?: number)",
       "description": "Places children side by side with equal widths. Use for two to four short items. gap is the space between them, 0 to 32, default 8."
     },
     "Text": {
-      "signature": "Text(content: string, size?: number, color?: string)",
-      "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100."
+      "signature": "Text(content: string, size?: number, color?: string, icon?: number)",
+      "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100. icon is a game icon id from a query row, drawn before the text."
     },
     "ProgressBar": {
-      "signature": "ProgressBar(label: string, value: number, maximum: number, color?: string)",
-      "description": "A labelled bar for a fixed amount you state yourself, shown as value / maximum. maximum must be above 0. For live game values use BagCapacity or ItemTracker instead. color as for Text."
+      "signature": "ProgressBar(label: string, value: number, maximum: number, color?: string, icon?: number)",
+      "description": "A labelled bar shown as value / maximum, for progress toward a real limit: a fixed goal, or a value and its maximum read from a query (for example p.level and p.max). maximum must be above 0. A number with no maximum (a stat, a count, a chance) is Text, never a bar with an invented maximum such as 1 or 100. color as for Text. icon is a game icon id taken from a query row (such as p.icon), drawn left of the bar."
+    },
+    "Timer": {
+      "signature": "Timer(label: string, timer: string, color?: string, icon?: number)",
+      "description": "A labelled bar the game itself counts down, for a timer key taken from a query row (such as c.timer from cooldowns). It keeps counting in combat, when addons cannot read the times, and shows the time left, Ready when done, or -- when the game hides it. The only way to show how long a cooldown has left. color as for Text. icon as for ProgressBar."
+    },
+    "UnitBar": {
+      "signature": "UnitBar(label: string, unit: string, kind?: \"health\" | \"power\", color?: string, icon?: number)",
+      "description": "A labelled bar of a unit's health or power that the game fills itself, so it stays right in combat when addons cannot read the numbers. unit is player, target, pet, focus, party1 to party4 or raid1 to raid40, or a row's unit field (such as m.unit from group). kind is health (default) or power (mana, rage or energy). Shows value / maximum, or -- when the unit is not there. color as for Text; default green for health, blue for power. icon as for ProgressBar."
     },
     "Checklist": {
       "signature": "Checklist(title: string, items: string[])",
       "description": "A titled list of tick boxes the player checks off in game. Ticks are saved on the player's machine. One to twenty short items."
     },
-    "GoldBalance": {
-      "signature": "GoldBalance(label?: string)",
-      "description": "The current character's money as gold, silver and copper; updates live. label defaults to Gold."
+    "Grid": {
+      "signature": "Grid(children: any[], columns?: number, gap?: number)",
+      "description": "Places children in rows of equal cells, columns per row (1 to 4, default 2). Use for many small items of the same kind, such as a grid of Icons or short stat lines; use Row for two to four items. gap as for Row."
     },
-    "BagCapacity": {
-      "signature": "BagCapacity(label?: string)",
-      "description": "A bar of occupied bag slots out of total bag slots; updates live. label defaults to Bags."
+    "Tabs": {
+      "signature": "Tabs(tabs: string[], children: any[])",
+      "description": "Pages the player switches between with a row of tab names; only the chosen page is shown and the choice is saved. tabs are the names, children the pages in the same order (one component each, usually a Column). Two to five tabs. Use it when a panel would otherwise be too long, not for a few lines."
     },
-    "ItemTracker": {
-      "signature": "ItemTracker(itemId: number, goal: number)",
-      "description": "A bar of how many of one item the character carries against a goal; updates live and shows the item's name. itemId is the numeric game item id; only use ids the user gave or that you are sure of. goal is the target count, 1 to 100000."
+    "Icon": {
+      "signature": "Icon(icon?: number, size?: number, label?: string, timer?: string)",
+      "description": "A game icon as a square, with an optional caption under it. icon is a game icon id taken from a query row (such as e.icon); a question mark is drawn while it is missing. size 12 to 64, default 24. timer is a timer key from the same row (such as a.timer from auras or c.timer from cooldowns): the game then darkens the icon as the time runs and counts the seconds on it, also in combat. Good inside a Grid or a Row; for buffs or cooldowns shown as icons, always pass the timer."
+    },
+    "CharacterPortrait": {
+      "signature": "CharacterPortrait(unit?: string, size?: number)",
+      "description": "The game's own round portrait of a unit, drawn by the client. unit as for UnitBar, default player; size 24 to 128, default 64. Put it in a Row beside the name and level."
+    },
+    "Slider": {
+      "signature": "Slider(label: string, value: $binding<number>, min: number, max: number, step?: number)",
+      "description": "A slider the player drags to pick a number between min and max (step default 1). value is a state variable declared with a default, such as $goal = 50; other components read it (ProgressBar(i.name, i.count, $goal)), and the choice is saved. The label shows the current value."
     }
   },
   "componentGroups": [
@@ -313,31 +571,1216 @@
       "components": [
         "Panel",
         "Column",
-        "Row"
+        "Row",
+        "Grid",
+        "Tabs"
       ]
     },
     {
       "name": "Display",
       "components": [
         "Text",
-        "ProgressBar"
+        "ProgressBar",
+        "Timer",
+        "UnitBar",
+        "Icon",
+        "CharacterPortrait"
       ]
     },
     {
       "name": "Interactive",
       "components": [
-        "Checklist"
-      ]
-    },
-    {
-      "name": "Live game data",
-      "components": [
-        "GoldBalance",
-        "BagCapacity",
-        "ItemTracker"
+        "Checklist",
+        "Slider"
       ]
     }
   ],
   "functions": {},
-  "actions": {}
+  "actions": {},
+  "tools": [
+    {
+      "name": "player",
+      "description": "The current character: name, level, class, race, experience toward the next level (xp of xpMax), rested experience and guild (null when none).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number"
+          },
+          "class": {
+            "type": "string"
+          },
+          "race": {
+            "type": "string"
+          },
+          "xp": {
+            "type": "number"
+          },
+          "xpMax": {
+            "type": "number"
+          },
+          "rested": {
+            "type": "number"
+          },
+          "guild": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "level",
+          "class",
+          "race",
+          "xp",
+          "xpMax",
+          "rested",
+          "guild"
+        ]
+      }
+    },
+    {
+      "name": "money",
+      "description": "The character's money in copper. Show it with @Money(m.copper).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "copper": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "copper"
+        ]
+      }
+    },
+    {
+      "name": "bags",
+      "description": "Bag space: slots used, free and total over the backpack and equipped bags, plus one row per bag (Backpack, then each bag's item name).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "number"
+          },
+          "free": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bag": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "used": {
+                  "type": "number"
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "bag",
+                "name",
+                "used",
+                "total"
+              ]
+            }
+          }
+        },
+        "required": [
+          "used",
+          "free",
+          "total",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "items",
+      "description": "How many of each listed item the character carries in bags, with the item's name and icon. names are item names as the player wrote them (\"Heavy Mageweave Bandage\"); the game finds them in the bags, case does not matter. Prefer names: give itemIds only when the player gave the ids, since a wrong id shows a different item. 1 to 20 items in all. An item not carried and not known to the game reads as the name you gave with count 0 and itemId 0. Until the game has loaded an item asked for by id its name reads Item and the id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "itemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999999
+            },
+            "minItems": 1,
+            "maxItems": 20
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "count": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "itemId",
+                "name",
+                "icon",
+                "count"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "professions",
+      "description": "The professions the character has trained, primary first: name, icon, skill level and the current maximum. kind is primary or secondary (first aid, cooking, fishing).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "level": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "icon",
+                "level",
+                "max",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "skills",
+      "description": "The character sheet's skill list: weapon skills, Defense, armor proficiencies, languages, riding and professions, each with the header it is listed under (group: \"Weapon Skills\", \"Professions\", \"Secondary Skills\", \"Languages\", ...). Names are short, such as \"Axes\", \"Maces\" or \"Defense\". rank is without gear bonus; defense is the total including gear. Collapsed headers in the skill list are left out.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "defense": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "number"
+                },
+                "bonus": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "group",
+                "rank",
+                "bonus",
+                "max"
+              ]
+            }
+          }
+        },
+        "required": [
+          "defense",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "reputations",
+      "description": "Reputation with each faction the reputation list shows, in list order. group is the heading the faction sits under, such as Alliance. standing is the word such as Friendly; value of max is progress within that standing. watched is the faction on the experience bar, or null.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "watched": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "factionId": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "standing": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "atWar": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "factionId",
+                "name",
+                "group",
+                "standing",
+                "value",
+                "max",
+                "atWar"
+              ]
+            }
+          }
+        },
+        "required": [
+          "watched",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "quests",
+      "description": "Quests in the quest log, without the zone headings: title, level, zone, whether all objectives are done (complete), and each objective with have of need. count is the number of quests.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questId": {
+                  "type": "number"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "number"
+                },
+                "zone": {
+                  "type": "string"
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "objectives": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "have": {
+                        "type": "number"
+                      },
+                      "need": {
+                        "type": "number"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "have",
+                      "need",
+                      "done"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "questId",
+                "title",
+                "level",
+                "zone",
+                "complete",
+                "objectives"
+              ]
+            }
+          }
+        },
+        "required": [
+          "count",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "durability",
+      "description": "Durability of equipped items that have it: one row per slot with current, max and percent, and lowestPercent over all of them (100 when nothing is damaged).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lowestPercent": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "current": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "percent": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "slot",
+                "current",
+                "max",
+                "percent"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lowestPercent",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "equipment",
+      "description": "The items the character wears, one row per filled slot (Head, Neck, Shoulder, Shirt, Chest, Waist, Legs, Feet, Wrist, Hands, Finger, Trinket, Back, Main hand, Off hand, Ranged, Tabard), with the item's quality as a word and as a colour that a Text or ProgressBar color accepts. name reads \"Item <id>\" until the client has the item cached. averageItemLevel is the character sheet's equipped average.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "averageItemLevel": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "slotId": {
+                  "type": "number"
+                },
+                "itemId": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "number"
+                },
+                "quality": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string"
+                },
+                "itemLevel": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "slot",
+                "slotId",
+                "itemId",
+                "name",
+                "quality",
+                "color",
+                "itemLevel"
+              ]
+            }
+          }
+        },
+        "required": [
+          "averageItemLevel",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "currencies",
+      "description": "Currencies from the currency tab (honor, tokens, profession currencies), each with the header it is listed under as group. capped says whether the currency has a cap; max is the cap, or the current count when there is none, so it always works as a ProgressBar maximum. Collapsed headers are left out.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currencyId": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "capped": {
+                  "type": "boolean"
+                },
+                "max": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "currencyId",
+                "name",
+                "group",
+                "count",
+                "capped",
+                "max"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "auras",
+      "description": "Buffs or debuffs on a unit. unit is player (default), target, focus or pet; kind is helpful (default) or harmful. Show each with Timer(a.name, a.timer, color, a.icon), or as icons with Icon(a.icon, 32, a.name, a.timer): the game runs the bar and time from the aura itself, also in combat when addons cannot read the times; an aura without a duration shows a full bar. timed, remainingSeconds and durationSeconds are plain copies out of combat (0 when hidden or untimed), for sorting or filtering. In combat the game may hide an aura's name: it then reads \"Aura\" with hidden true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "enum": [
+              "player",
+              "target",
+              "focus",
+              "pet"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "helpful",
+              "harmful"
+            ]
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "icon": {
+                  "type": "number"
+                },
+                "spellId": {
+                  "type": "number"
+                },
+                "stacks": {
+                  "type": "number"
+                },
+                "timed": {
+                  "type": "boolean"
+                },
+                "remainingSeconds": {
+                  "type": "number"
+                },
+                "durationSeconds": {
+                  "type": "number"
+                },
+                "timer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "hidden",
+                "spellId",
+                "stacks",
+                "timed",
+                "remainingSeconds",
+                "durationSeconds",
+                "timer"
+              ]
+            }
+          }
+        },
+        "required": [
+          "unit",
+          "count",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "cooldowns",
+      "description": "Cooldowns of the character's own spells, by spell name as the spellbook writes it. One row per name asked for, in order. ready is true when the spell can be cast; it stays correct in combat. known is false when the name is not in the spellbook; hidden is true when the game hides even whether it is ready. The time left is never a number here: show it with Timer(c.name, c.timer), which the game counts down itself, also in combat.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spells": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "minItems": 1,
+            "maxItems": 12
+          }
+        },
+        "required": [
+          "spells"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "known": {
+                  "type": "boolean"
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "ready": {
+                  "type": "boolean"
+                },
+                "timer": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "number"
+                },
+                "spellId": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "known",
+                "hidden",
+                "ready",
+                "timer"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "group",
+      "description": "The party or raid: the player first, then each member, with class, level, role (tank, healer, damage or none), online and dead, and unit (party1, raid3 and so on). Health is not a number here: show it with UnitBar(m.name, m.unit, \"health\"), which the game fills itself, also in combat. Outside a group the only row is the player.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "inGroup": {
+            "type": "boolean"
+          },
+          "inRaid": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "number"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "dead": {
+                  "type": "boolean"
+                },
+                "role": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "class",
+                "level",
+                "online",
+                "dead",
+                "role"
+              ]
+            }
+          }
+        },
+        "required": [
+          "inGroup",
+          "inRaid",
+          "count",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "lockouts",
+      "description": "Saved dungeon and raid lockouts: instance name, difficulty, whether it is a raid, bosses killed of total, and the seconds until it resets (format them with @Duration).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "difficulty": {
+                  "type": "string"
+                },
+                "raid": {
+                  "type": "boolean"
+                },
+                "players": {
+                  "type": "number"
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "extended": {
+                  "type": "boolean"
+                },
+                "resetSeconds": {
+                  "type": "number"
+                },
+                "bossesKilled": {
+                  "type": "number"
+                },
+                "bossesTotal": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "difficulty",
+                "raid",
+                "players",
+                "locked",
+                "extended",
+                "resetSeconds",
+                "bossesKilled",
+                "bossesTotal"
+              ]
+            }
+          }
+        },
+        "required": [
+          "count",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "location",
+      "description": "Where the character is: zone, sub-zone (\"\" when none), map coordinates x and y from 0 to 100 with one decimal (hasPosition is false where the map has none, such as instances), and whether the character is resting. Refreshed every second.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "subZone": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "hasPosition": {
+            "type": "boolean"
+          },
+          "resting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "zone",
+          "subZone",
+          "x",
+          "y",
+          "hasPosition",
+          "resting"
+        ]
+      }
+    },
+    {
+      "name": "time",
+      "description": "Clock and resets, refreshed every second: serverTime and localTime as \"HH:MM\" text, and the seconds until the daily and weekly resets (format them with @Duration).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "serverTime": {
+            "type": "string"
+          },
+          "localTime": {
+            "type": "string"
+          },
+          "dailyResetSeconds": {
+            "type": "number"
+          },
+          "weeklyResetSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "serverTime",
+          "localTime",
+          "dailyResetSeconds",
+          "weeklyResetSeconds"
+        ]
+      }
+    },
+    {
+      "name": "stats",
+      "description": "The character sheet: strength, agility, stamina, intellect and spirit including buffs, armor, attack power, crit, spell crit and dodge chances in percent (two decimals). These have no maximum: show them as Text, not as bars. Health and power are not numbers here: show them with UnitBar(\"Health\", \"player\", \"health\") and UnitBar(\"Mana\", \"player\", \"power\"), which the game fills itself, also in combat.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "strength": {
+            "type": "number"
+          },
+          "agility": {
+            "type": "number"
+          },
+          "stamina": {
+            "type": "number"
+          },
+          "intellect": {
+            "type": "number"
+          },
+          "spirit": {
+            "type": "number"
+          },
+          "armor": {
+            "type": "number"
+          },
+          "attackPower": {
+            "type": "number"
+          },
+          "critChance": {
+            "type": "number"
+          },
+          "spellCritChance": {
+            "type": "number"
+          },
+          "dodgeChance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "strength",
+          "agility",
+          "stamina",
+          "intellect",
+          "spirit",
+          "armor",
+          "attackPower",
+          "critChance",
+          "spellCritChance",
+          "dodgeChance"
+        ]
+      }
+    },
+    {
+      "name": "pvp",
+      "description": "PvP totals: lifetime honorable kills, kills this session, and Honor Points with their cap.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "honorableKills": {
+            "type": "number"
+          },
+          "sessionKills": {
+            "type": "number"
+          },
+          "honor": {
+            "type": "number"
+          },
+          "honorMax": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "honorableKills",
+          "sessionKills",
+          "honor",
+          "honorMax"
+        ]
+      }
+    },
+    {
+      "name": "friends",
+      "description": "The friends list (list \"friends\", default) or the guild roster (list \"guild\"): name, level, class, zone and online, online people first, at most 40 rows; rank is the guild rank (\"\" for friends). online and total count the whole list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "string",
+            "enum": [
+              "friends",
+              "guild"
+            ]
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "string"
+          },
+          "online": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "number"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "zone": {
+                  "type": "string"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "rank": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "level",
+                "class",
+                "zone",
+                "online",
+                "rank"
+              ]
+            }
+          }
+        },
+        "required": [
+          "list",
+          "online",
+          "total",
+          "rows"
+        ]
+      }
+    },
+    {
+      "name": "pet",
+      "description": "The character's pet: active is false when there is none (the other fields are then empty), else its name, level and experience (xp of xpMax). Show its health with UnitBar(\"Pet\", \"pet\", \"health\").",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number"
+          },
+          "xp": {
+            "type": "number"
+          },
+          "xpMax": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "active",
+          "name",
+          "level",
+          "xp",
+          "xpMax"
+        ]
+      }
+    },
+    {
+      "name": "mail",
+      "description": "Whether new mail is waiting, and the names of up to three recent senders.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hasNew": {
+            "type": "boolean"
+          },
+          "senders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "hasNew",
+          "senders"
+        ]
+      }
+    }
+  ]
 }

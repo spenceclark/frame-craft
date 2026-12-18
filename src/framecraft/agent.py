@@ -43,12 +43,14 @@ You plan World of Warcraft interface panels. Another model will write the panel 
 plan, using a fixed library of components.
 
 Use the tools to see which components exist and what their arguments and limits are. Look \
-up only what the request needs; a few calls are enough.
+up only what the request needs; a few calls are enough. When the tools also list live game \
+data sources (category data), the panel reads the character from them, read only, and \
+repeats a component once per row.
 
 Then reply with a design brief in plain words, at most 12 short lines:
 - the panel title and, if it matters, its width;
 - each part of the panel from top to bottom: which component, its label or text, its \
-important values, and which parts sit side by side;
+important values (or which data source and fields feed it), and which parts sit side by side;
 - anything the request asks for that no component can do, in one line.
 
 Rules:
@@ -65,6 +67,7 @@ _GAME_NOTE: Final = (
     "be given a computed value and it never acts for the player."
 )
 _INTERACTIVE_NOTE: Final = "The player's ticks are saved locally in the game, per panel."
+_DATA_CATEGORY: Final = "data"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +99,8 @@ def summarize_components(library: prompts.PromptLibrary, category: str) -> str:
     """One line per component of a category (or of all), as ``list_components`` returns it."""
     wanted = category.strip().lower() or "all"
     categories = sorted({component.category for component in library.components})
+    if library.tools:
+        categories.append(_DATA_CATEGORY)
     if wanted != "all" and wanted not in categories:
         return f"Unknown category {wanted[:40]!r}. Use one of: all, {', '.join(categories)}."
     lines = [
@@ -103,6 +108,10 @@ def summarize_components(library: prompts.PromptLibrary, category: str) -> str:
         for component in library.components
         if wanted in ("all", component.category)
     ]
+    if wanted in ("all", _DATA_CATEGORY):
+        lines.extend(
+            f"{tool.name} [{_DATA_CATEGORY}]: {tool.description}" for tool in library.tools
+        )
     return "\n".join(lines)
 
 
@@ -111,8 +120,20 @@ def describe_component(
 ) -> str:
     """Signature, arguments, example and game constraints of one component."""
     component = library.component(name.strip())
+    tool = next((t for t in library.tools if t.name == name.strip()), None)
+    if component is None and tool is not None:
+        return "\n".join(
+            [
+                f"Live game data source {tool.name}: {tool.description}",
+                f"Arguments: {tool.arguments}",
+                f"Result fields: {tool.result}",
+                "Read only. It updates in place when the game changes; a list repeats a "
+                "component once per row.",
+            ]
+        )
     if component is None:
-        return f"Unknown component {name.strip()[:40]!r}. Components: {', '.join(library.names())}."
+        known = [*library.names(), *(t.name for t in library.tools)]
+        return f"Unknown component {name.strip()[:40]!r}. Components: {', '.join(known)}."
     lines = [f"Signature: {component.signature}", f"What it does: {component.description}"]
     if component.arguments:
         lines.append("Arguments, in order:")
@@ -160,7 +181,8 @@ def build_tools(
             name="get_component_details",
             description=(
                 "Exact signature, argument limits, an example and game constraints of one "
-                "component. name is a component name from list_components."
+                "component, or the arguments and result fields of one live game data "
+                "source. name is a name from list_components."
             ),
         ),
     ]

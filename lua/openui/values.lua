@@ -288,3 +288,35 @@ function Values.round(x, decimals)
     if r ~= r or r == HUGE or r == -HUGE then return x end
     return r
 end
+
+-- Host data (a query result) to OpenUI values. Plain Lua in: nil, booleans, finite numbers,
+-- strings and tables. A table whose keys are exactly 1..n is an array (an empty table too);
+-- any other table is an object with its string keys. Functions, userdata, non-finite numbers
+-- and tables nested deeper than 12 levels become null. The input is never modified.
+local function fromLua(v, depth)
+    local t = type(v)
+    if v == nil or v == NULL then return NULL end
+    if t == "boolean" or t == "string" then return v end
+    if t == "number" then
+        if v ~= v or v == HUGE or v == -HUGE then return NULL end
+        return v
+    end
+    if t ~= "table" or depth > 12 then return NULL end
+    if getmetatable(v) ~= nil and not isArray(v) then return NULL end
+    local n, count = #v, 0
+    for _ in pairs(v) do count = count + 1 end
+    if count == n then
+        local out = {}
+        for i = 1, n do out[i] = fromLua(v[i], depth + 1) end
+        return OpenUI.array(out)
+    end
+    local out = {}
+    for key, value in pairs(v) do
+        if type(key) == "string" then out[key] = fromLua(value, depth + 1) end
+    end
+    return out
+end
+
+function OpenUI.fromLua(v)
+    return fromLua(v, 0)
+end

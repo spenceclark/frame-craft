@@ -1,0 +1,4 @@
+root = Panel("Professions", [heading, skills])
+heading = Text("Trade skills", 15, "gold")
+skills = Column(@Each(profs.rows, "p", ProgressBar(p.name, p.level, p.max, p.kind == "primary" ? "green" : "blue", p.icon)))
+profs = Query("professions", {}, {rows: []})

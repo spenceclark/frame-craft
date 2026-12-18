@@ -30,7 +30,7 @@ const generationOn = !flag("--no-generation");
 const stubOpenUI = flag("--stub-openui");
 
 const TOKEN = randomUUID();
-const LIBRARY_VERSION = "1.0.0";
+const LIBRARY_VERSION = "2.3.0";
 const TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -39,25 +39,29 @@ const TYPES = {
 };
 
 const CANNED = `root = Panel("Gathering dashboard", [overview, materials, goals], 320)
-overview = Row([gold, bags])
-gold = GoldBalance("Gold")
-bags = BagCapacity("Bags")
-materials = Column([heading, ore, stone])
-heading = Text("Materials", 16, "gold")
-ore = ItemTracker(3858, 50)
-stone = ItemTracker(7912, 20)
+overview = Row([gold, bagSpace])
+gold = Text("Gold: " + @Money(money.copper), 12, "gold")
+bagSpace = ProgressBar("Bags", bags.used, bags.total)
+materials = Column([heading, tracked])
+heading = Text("Materials", 16)
+tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, i.count >= 50 ? "green" : "blue", i.icon)))
 goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])
+money = Query("money", {}, {copper: 0})
+bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})
+items = Query("items", {itemIds: [3858, 7912]}, {rows: []})
 `;
 const CANNED_EDIT = `root = Panel("Gathering dashboard", [overview, materials, goals, note], 320)
-overview = Row([gold, bags])
-gold = GoldBalance("Gold")
-bags = BagCapacity("Bags")
-materials = Column([heading, ore, stone])
-heading = Text("Materials", 16, "gold")
-ore = ItemTracker(3858, 50)
-stone = ItemTracker(7912, 20)
+overview = Row([gold, bagSpace])
+gold = Text("Gold: " + @Money(money.copper), 12, "gold")
+bagSpace = ProgressBar("Bags", bags.used, bags.total)
+materials = Column([heading, tracked])
+heading = Text("Materials", 16)
+tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, i.count >= 50 ? "green" : "blue", i.icon)))
 goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail", "Sell ore"])
 note = Text("Edited by the dev mock: one more goal and this note.", 11, "gray")
+money = Query("money", {}, {copper: 0})
+bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})
+items = Query("items", {itemIds: [3858, 7912]}, {rows: []})
 `;
 const CANNED_INVALID = `root = Panel("Broken on purpose", [title, bar, ghost], 320)
 title = Text("This program has mistakes", 14, "gold")
@@ -264,7 +268,8 @@ async function api(req, res, path) {
         if (panels.size >= 20) throw new HttpError(409, "panel_limit", "The panel library is full (20 panels).");
         const title = checkTitle(body.title);
         checkSource(title, body.source);
-        const panel = { id: randomUUID(), title, source: body.source, enabled: body.enabled !== false, created_at: now(), updated_at: now() };
+        const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+        const panel = { id: randomUUID(), title, source: body.source, enabled: body.enabled !== false, created_at: now(), updated_at: now(), prompt };
         panels.set(panel.id, panel);
         return send(res, 201, view(panel));
     }
@@ -275,7 +280,8 @@ async function api(req, res, path) {
         if (method === "PUT") {
             const title = body.title !== undefined && body.title !== null ? checkTitle(body.title) : panel.title;
             if (body.source !== undefined && body.source !== null) checkSource(title, body.source);
-            Object.assign(panel, { title, source: body.source ?? panel.source, enabled: typeof body.enabled === "boolean" ? body.enabled : panel.enabled, updated_at: now() });
+            const prompt = typeof body.prompt === "string" ? body.prompt.trim() : panel.prompt;
+            Object.assign(panel, { title, source: body.source ?? panel.source, enabled: typeof body.enabled === "boolean" ? body.enabled : panel.enabled, updated_at: now(), prompt });
             return send(res, 200, view(panel));
         }
         if (method === "DELETE") {

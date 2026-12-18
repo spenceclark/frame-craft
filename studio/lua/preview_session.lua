@@ -5,7 +5,7 @@
 --   Studio.append(chunk)           a stream delta, any boundary
 --   Studio.finish()                end of stream
 --   Studio.tick()                  next frame: run what the renderer scheduled
---   Studio.dispatch(id, event, v)  a widget event (toggle, click)
+--   Studio.dispatch(id, event, v)  a widget event (toggle, click, change with a number)
 --   Studio.poke(topic, arg, a, b)  change a mock value
 -- Results go back as flat host commands:
 --   status        0, openui, library, renderer, libraryId, libraryVersion, runtimeVersion, langVersion
@@ -117,7 +117,10 @@ function Studio.start(panelId, title)
         store = {}
         stores[panelId] = store
     end
-    local toolkit = Studio.PreviewToolkit.new(h)
+    local toolkit = Studio.PreviewToolkit.new(h, {
+        readTimer = function(key) return mockData():timer(key) end,
+        readUnit = function(key) return mockData():unit(key) end,
+    })
     local panel = FC.Renderer.new({
         panelId = panelId,
         title = str(title) or "FrameCraft",

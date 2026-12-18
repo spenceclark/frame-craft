@@ -5,6 +5,7 @@ bootstrap.lua
 persistence.lua
 native_toolkit.lua
 bindings.lua
+queries.lua
 diagnostic.lua
 probe.lua
 Generated.lua

@@ -9,6 +9,10 @@
 --   * No templates, secure frames or protected calls: only Frame, StatusBar, CheckButton,
 --     Texture and FontString, the set the FatCooldowns addon already uses on Interface 16001.
 --   * Text from a panel definition is data: "|" is escaped so it cannot start a UI escape code.
+--   * The look is the game's own: tooltip border, Friz Quadrata with the standard drop shadow,
+--     UI-StatusBar fills, the options-menu slider track. Borders are cut by hand from the
+--     client's backdrop files (no BackdropTemplate, no atlases); every file path here is also
+--     used by another addon installed in the Forever client.
 local _, ns = ...
 local Addon = ns.FrameCraft.Addon
 
@@ -20,7 +24,9 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local plainNumber = Addon.plainNumber
 local displayText = Addon.displayText
 
-local KINDS = { text = true, bar = true, check = true, icon = true, rect = true }
+local KINDS = { text = true, bar = true, check = true, icon = true, rect = true, timer = true,
+    unitbar = true, slider = true }
+local TIMER_TICK = 0.1        -- seconds between timer refreshes (FatCooldowns runs at 10Hz)
 
 local THEME = {
     titleHeight = 22,
@@ -29,21 +35,53 @@ local THEME = {
     barTextSize = 11,
     checkBox = 16,
     checkGap = 6,
-    background = { 0.05, 0.05, 0.07, 1 },        -- opaque: world text must not show through
-    titleBar = { 0.13, 0.14, 0.19, 1 },
-    borderUnlocked = { 1.00, 0.82, 0.00, 0.80 },
-    borderLocked = { 0.00, 0.00, 0.00, 0.90 },
+    -- Opaque, so world text never shows through; the tint is the game's tooltip navy
+    -- (TOOLTIP_DEFAULT_BACKGROUND_COLOR) laid over black.
+    background = { 0.07, 0.07, 0.14, 1 },
+    titleRule = { 1.00, 0.82, 0.00, 0.30 },      -- divider under the title
+    borderUnlocked = { 1.00, 0.82, 0.00, 1 },    -- gold: the window can be dragged
+    borderLocked = { 0.62, 0.62, 0.62, 1 },      -- the tooltip's own silver grey
+    windowBorder = "Interface\\Tooltips\\UI-Tooltip-Border",
+    windowBorderSize = 16,
+    windowBorderOutset = 4,                      -- the drawn line sits just outside the frame
     title = { 1.00, 0.82, 0.00, 1 },
     text = { 1, 1, 1, 1 },
-    bar = { 0.25, 0.55, 0.95, 1 },
+    shadow = { 0, 0, 0, 1 },                     -- every Blizzard font object has this shadow
+    bar = { 0.15, 0.45, 0.95, 1 },
     barBackground = { 0, 0, 0, 0.55 },
+    barBackdrop = 0.25,                          -- bar backing: the fill colour at this strength
+    outline = { 0, 0, 0, 1 },                    -- 1px frame around bars and item icons
     rect = { 1, 1, 1, 0.12 },
     barTexture = "Interface\\TargetingFrame\\UI-StatusBar",
     checkBoxTexture = "Interface\\Buttons\\UI-CheckBox-Up",
+    checkPushedTexture = "Interface\\Buttons\\UI-CheckBox-Down",
+    sliderThumb = "Interface\\Buttons\\UI-SliderBar-Button-Horizontal",
+    sliderThumbWidth = 32,
+    sliderThumbHeight = 32,
+    sliderTrack = 17,                            -- OptionsSliderTemplate's track height
+    sliderBorder = "Interface\\Buttons\\UI-SliderBar-Border",
+    sliderBackground = "Interface\\Buttons\\UI-SliderBar-Background",
+    sliderBorderSize = 8,
     checkMarkTexture = "Interface\\Buttons\\UI-CheckBox-Check",
     checkHighlightTexture = "Interface\\Buttons\\UI-CheckBox-Highlight",
     fallbackFont = "Fonts\\FRIZQT__.TTF",
 }
+
+-- Where each piece sits in a backdrop edge file (eight 16px cells side by side; the top and
+-- bottom edges are stored on their side). SetTexCoord's eight-number form: upper left, lower
+-- left, upper right, lower right. Same table as the client's Backdrop.lua, stretched not tiled.
+local EDGE_START, EDGE_END = 0.0625, 0.9375
+local EDGE_UV = {
+    topLeft = { 0.5078125, EDGE_START, 0.5078125, EDGE_END, 0.6171875, EDGE_START, 0.6171875, EDGE_END },
+    topRight = { 0.6328125, EDGE_START, 0.6328125, EDGE_END, 0.7421875, EDGE_START, 0.7421875, EDGE_END },
+    bottomLeft = { 0.7578125, EDGE_START, 0.7578125, EDGE_END, 0.8671875, EDGE_START, 0.8671875, EDGE_END },
+    bottomRight = { 0.8828125, EDGE_START, 0.8828125, EDGE_END, 0.9921875, EDGE_START, 0.9921875, EDGE_END },
+    top = { 0.2578125, EDGE_END, 0.3671875, EDGE_END, 0.2578125, EDGE_START, 0.3671875, EDGE_START },
+    bottom = { 0.3828125, EDGE_END, 0.4921875, EDGE_END, 0.3828125, EDGE_START, 0.4921875, EDGE_START },
+    left = { 0.0078125, EDGE_START, 0.0078125, EDGE_END, 0.1171875, EDGE_START, 0.1171875, EDGE_END },
+    right = { 0.1328125, EDGE_START, 0.1328125, EDGE_END, 0.2421875, EDGE_START, 0.2421875, EDGE_END },
+}
+local EDGE_PIECES = { "topLeft", "topRight", "bottomLeft", "bottomRight", "top", "bottom", "left", "right" }
 Toolkit.THEME = THEME
 
 -- Icon names a panel may ask for. Anything else draws the question mark.
@@ -83,7 +121,73 @@ local function applyFont(fontString, size)
             fontString:SetFontObject(GameFontNormal)
         end
     end
+    -- The one-pixel drop shadow of GameFontNormal and friends; without it text looks pasted on.
+    fontString:SetShadowOffset(1, -1)
+    fontString:SetShadowColor(color(nil, THEME.shadow))
     return size
+end
+
+-- A backdrop border cut from an edge file: eight textures owned by `owner` around the region
+-- `frame`, the box `outset` pixels outside it on every side, corners `size` pixels square.
+-- Returns the pieces for tinting.
+local function edgeBorder(owner, frame, layer, file, size, outset)
+    local pieces = {}
+    for i = 1, #EDGE_PIECES do
+        local name = EDGE_PIECES[i]
+        local texture = owner:CreateTexture(nil, layer)
+        texture:SetTexture(file)
+        local uv = EDGE_UV[name]
+        texture:SetTexCoord(uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7], uv[8])
+        pieces[name] = texture
+        pieces[i] = texture
+    end
+    local p = pieces
+    p.topLeft:SetPoint("TOPLEFT", frame, "TOPLEFT", -outset, outset)
+    p.topRight:SetPoint("TOPRIGHT", frame, "TOPRIGHT", outset, outset)
+    p.bottomLeft:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -outset, -outset)
+    p.bottomRight:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", outset, -outset)
+    for i = 1, 4 do pieces[i]:SetSize(size, size) end
+    p.top:SetPoint("TOPLEFT", p.topLeft, "TOPRIGHT", 0, 0)
+    p.top:SetPoint("BOTTOMRIGHT", p.topRight, "BOTTOMLEFT", 0, 0)
+    p.bottom:SetPoint("BOTTOMLEFT", p.bottomLeft, "BOTTOMRIGHT", 0, 0)
+    p.bottom:SetPoint("TOPRIGHT", p.bottomRight, "TOPLEFT", 0, 0)
+    p.left:SetPoint("TOPLEFT", p.topLeft, "BOTTOMLEFT", 0, 0)
+    p.left:SetPoint("BOTTOMRIGHT", p.bottomLeft, "TOPRIGHT", 0, 0)
+    p.right:SetPoint("TOPRIGHT", p.topRight, "BOTTOMRIGHT", 0, 0)
+    p.right:SetPoint("BOTTOMLEFT", p.bottomRight, "TOPLEFT", 0, 0)
+    return pieces
+end
+
+local function tint(textures, r, g, b, a)
+    for i = 1, #textures do textures[i]:SetVertexColor(r, g, b, a) end
+end
+
+-- A crisp one-pixel line just outside `frame`, as around unit bars and action buttons.
+local function outline(frame, layer)
+    local r, g, b, a = color(nil, THEME.outline)
+    local lines = {}
+    for i = 1, 4 do
+        local texture = frame:CreateTexture(nil, layer)
+        texture:SetColorTexture(r, g, b, a)
+        lines[i] = texture
+    end
+    lines[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", -1, 0)       -- top
+    lines[1]:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 1, 0)
+    lines[1]:SetHeight(1)
+    lines[2]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -1, 0)       -- bottom
+    lines[2]:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 1, 0)
+    lines[2]:SetHeight(1)
+    lines[3]:SetPoint("TOPRIGHT", frame, "TOPLEFT", 0, 0)          -- left
+    lines[3]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 0, 0)
+    lines[3]:SetWidth(1)
+    lines[4]:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, 0)          -- right
+    lines[4]:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 0, 0)
+    lines[4]:SetWidth(1)
+    return lines
+end
+
+local function showAll(regions, shown)
+    for i = 1, #regions do regions[i]:SetShown(shown) end
 end
 
 local function safeCall(self, where, fn, ...)
@@ -100,16 +204,26 @@ end
 -- opts.prefs(panelId) -> the persisted settings table of that panel ({ point, x, y, locked,
 --                        hidden }); optional, a private table is used without it.
 -- opts.onError(where, err) -> called for errors caught in scheduled callbacks and handlers.
+-- opts.readTimer(key) -> the state of a timer key (Addon.Timers.read); timer widgets show
+--                        "unknown" without it.
+-- opts.readUnit(key)  -> the values behind a unit bar key (Addon.Timers.readUnit).
 function Toolkit.new(opts)
     opts = opts or {}
     local self = setmetatable({}, Toolkit)
     self.prefsFor = opts.prefs
     self.onError = opts.onError
+    self.readTimer = opts.readTimer
+    self.readUnit = opts.readUnit
+    self.timerWidgets = {}         -- live timer widgets, refreshed by one shared ticker
+    self.timerCount = 0
     self.localPrefs = {}
     self.roots = {}                -- panelId -> live root
     self.rootPool = {}
-    self.pools = { text = {}, bar = {}, check = {}, icon = {}, rect = {} }
-    self.built = { root = 0, text = 0, bar = 0, check = 0, icon = 0, rect = 0 }
+    self.pools, self.built = {}, { root = 0 }
+    for kind in pairs(KINDS) do
+        self.pools[kind] = {}
+        self.built[kind] = 0
+    end
     self.liveWidgets = 0
     self.queue = {}
     self.queued = {}
@@ -140,12 +254,6 @@ end
 
 -- roots -----------------------------------------------------------------------------------
 
-local function edge(frame, r, g, b, a)
-    local texture = frame:CreateTexture(nil, "BORDER")
-    texture:SetColorTexture(r, g, b, a)
-    return texture
-end
-
 local function buildRootFrame(self)
     self.built.root = self.built.root + 1
     local frame = CreateFrame("Frame", nil, UIParent)
@@ -159,32 +267,22 @@ local function buildRootFrame(self)
     background:SetAllPoints(frame)
     background:SetColorTexture(color(nil, THEME.background))
 
-    local titleBar = frame:CreateTexture(nil, "BORDER")
-    titleBar:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    titleBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-    titleBar:SetHeight(THEME.titleHeight)
-    titleBar:SetColorTexture(color(nil, THEME.titleBar))
+    -- Divider under the title, inset like the content.
+    local titleRule = frame:CreateTexture(nil, "BORDER")
+    titleRule:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -(THEME.titleHeight - 1))
+    titleRule:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -(THEME.titleHeight - 1))
+    titleRule:SetHeight(1)
+    titleRule:SetColorTexture(color(nil, THEME.titleRule))
 
-    local r, g, b, a = color(nil, THEME.borderUnlocked)
-    local edges = { edge(frame, r, g, b, a), edge(frame, r, g, b, a),
-        edge(frame, r, g, b, a), edge(frame, r, g, b, a) }
-    edges[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", -1, 0)        -- top
-    edges[1]:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 1, 0)
-    edges[1]:SetHeight(1)
-    edges[2]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -1, 0)        -- bottom
-    edges[2]:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 1, 0)
-    edges[2]:SetHeight(1)
-    edges[3]:SetPoint("TOPRIGHT", frame, "TOPLEFT", 0, 0)           -- left
-    edges[3]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 0, 0)
-    edges[3]:SetWidth(1)
-    edges[4]:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, 0)           -- right
-    edges[4]:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 0, 0)
-    edges[4]:SetWidth(1)
+    -- The tooltip border, drawn around (not inside) the frame so no size changes.
+    local edges = edgeBorder(frame, frame, "BORDER", THEME.windowBorder, THEME.windowBorderSize,
+        THEME.windowBorderOutset)
+    tint(edges, color(nil, THEME.borderUnlocked))
 
     local title = frame:CreateFontString(nil, "OVERLAY")
     applyFont(title, THEME.titleSize)
-    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, 0)
-    title:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -8, -THEME.titleHeight)
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 9, 0)
+    title:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -9, -(THEME.titleHeight - 1))
     title:SetJustifyH("LEFT")
     title:SetJustifyV("MIDDLE")
     title:SetWordWrap(false)
@@ -214,10 +312,7 @@ end
 function Toolkit:_applyLock(root)
     local locked = root.prefs.locked == true
     root.frame:EnableMouse(not locked)
-    local r, g, b, a = color(nil, locked and THEME.borderLocked or THEME.borderUnlocked)
-    for i = 1, #root.edges do
-        root.edges[i]:SetColorTexture(r, g, b, a)
-    end
+    tint(root.edges, color(nil, locked and THEME.borderLocked or THEME.borderUnlocked))
 end
 
 function Toolkit:_applyShown(root)
@@ -331,13 +426,42 @@ function builders.bar(self)
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetAllPoints(frame)
     background:SetColorTexture(color(nil, THEME.barBackground))
+    local lines = outline(frame, "BORDER")
     local fontString = frame:CreateFontString(nil, "OVERLAY")
     applyFont(fontString, THEME.barTextSize)
     fontString:SetPoint("LEFT", frame, "LEFT", 4, 0)
     fontString:SetPoint("RIGHT", frame, "RIGHT", -4, 0)
     fontString:SetJustifyH("CENTER")
     fontString:SetWordWrap(false)
-    return { frame = frame, fontString = fontString }
+    return { frame = frame, fontString = fontString, background = background, outline = lines }
+end
+
+-- Fill colour and the dark backing in the same hue, as on the game's unit and skill bars.
+-- Only plain colours from the panel reach here, never a game value.
+local function paintBar(widget, value)
+    local r, g, b, a = color(value, THEME.bar)
+    widget.frame:SetStatusBarColor(r, g, b, a)
+    local k = THEME.barBackdrop
+    widget.background:SetColorTexture(r * k, g * k, b * k, 1)
+end
+
+-- A timer is a bar of its own pool, so a bar the game animates from a duration object is
+-- never handed out again as a plain bar. Its fake duration draws "full" and "empty" through
+-- the same SetTimerDuration call, which replaces whatever timer ran before.
+function builders.timer(self)
+    local widget = builders.bar(self)
+    local util = C_DurationUtil
+    if util and util.CreateDuration then
+        local ok, fake = pcall(util.CreateDuration)
+        if ok then widget.fake = fake end
+    end
+    return widget
+end
+
+-- A unit bar is a bar of its own pool too: it may hold secret values, which a plain bar's
+-- setter would never be handed.
+function builders.unitbar(self)
+    return builders.bar(self)
 end
 
 function builders.check(self)
@@ -346,9 +470,10 @@ function builders.check(self)
     local button = CreateFrame("CheckButton", nil, frame)
     button:SetSize(box, box)
     button:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    local boxTexture = button:CreateTexture(nil, "ARTWORK")
-    boxTexture:SetAllPoints(button)
-    boxTexture:SetTexture(THEME.checkBoxTexture)
+    -- The box as the button's own normal and pushed art, so the client swaps in the pressed
+    -- box while the mouse is down (as the Spy addon does on this client, also without a template).
+    button:SetNormalTexture(THEME.checkBoxTexture)
+    button:SetPushedTexture(THEME.checkPushedTexture)
     local mark = button:CreateTexture(nil, "OVERLAY")
     mark:SetAllPoints(button)
     mark:SetTexture(THEME.checkMarkTexture)
@@ -371,7 +496,44 @@ function builders.icon(self)
     local frame = CreateFrame("Frame", nil, self.limbo)
     local texture = frame:CreateTexture(nil, "ARTWORK")
     texture:SetAllPoints(frame)
-    return { frame = frame, texture = texture }
+    local lines = outline(frame, "BORDER")      -- shown for item icons only
+    showAll(lines, false)
+    -- The client's own swipe and countdown numbers, for an icon with a timer key. Its timer
+    -- text copes with secret times (FatCooldowns TRICKS.md section 1).
+    local cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
+    cooldown:SetAllPoints(texture)
+    if cooldown.SetDrawEdge then cooldown:SetDrawEdge(false) end
+    if cooldown.SetHideCountdownNumbers then cooldown:SetHideCountdownNumbers(false) end
+    cooldown:Hide()
+    return { frame = frame, texture = texture, outline = lines, cooldown = cooldown }
+end
+
+-- A horizontal native Slider on the options menu's own track (OptionsSliderTemplate's
+-- backdrop: UI-SliderBar border and background, insets 3 and 6). The thumb is the client's
+-- slider button.
+function builders.slider(self)
+    local frame = CreateFrame("Frame", nil, self.limbo)
+    local size = THEME.sliderBorderSize
+    -- An empty texture marks the track's box; the art hangs off it, below the Slider child.
+    local track = frame:CreateTexture(nil, "BACKGROUND")
+    track:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    track:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
+    track:SetHeight(THEME.sliderTrack)
+    local fill = frame:CreateTexture(nil, "BACKGROUND")
+    fill:SetTexture(THEME.sliderBackground)
+    fill:SetPoint("TOPLEFT", track, "TOPLEFT", 3, -6)
+    fill:SetPoint("BOTTOMRIGHT", track, "BOTTOMRIGHT", -3, 6)
+    edgeBorder(frame, track, "BORDER", THEME.sliderBorder, size, 0)
+    local slider = CreateFrame("Slider", nil, frame)
+    slider:SetAllPoints(frame)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetThumbTexture(THEME.sliderThumb)
+    local thumb = slider:GetThumbTexture()
+    if thumb then thumb:SetSize(THEME.sliderThumbWidth, THEME.sliderThumbHeight) end
+    slider:SetMinMaxValues(0, 1)
+    slider:SetValue(0)
+    slider:EnableMouse(true)
+    return { frame = frame, slider = slider, track = track }
 end
 
 function builders.rect(self)
@@ -404,6 +566,27 @@ local function armCheck(toolkit, widget)
     end)
 end
 
+-- Dragging only records the value; it is handed to the "change" handler when the mouse button
+-- comes up, so a slider feeding a query does not re-run it on every step of a drag. Values the
+-- toolkit sets itself (widget.setting) are ignored. Armed on every create because release()
+-- clears the scripts.
+local function armSlider(toolkit, widget)
+    local slider = widget.slider
+    widget.pending = nil
+    slider:SetScript("OnValueChanged", function(_, value)
+        if not live(widget) or widget.setting then return end
+        widget.pending = plainNumber(value)
+    end)
+    slider:SetScript("OnMouseUp", function()
+        if not live(widget) then return end
+        local value = widget.pending
+        widget.pending = nil
+        if value == nil then return end
+        local handler = widget.handlers.change
+        if handler then safeCall(toolkit, "change handler", handler, value) end
+    end)
+end
+
 function Toolkit:create(root, kind, key)
     if not (root and root.alive and root.toolkit == self) then
         error("create: root is not a live root of this toolkit", 2)
@@ -427,6 +610,7 @@ function Toolkit:create(root, kind, key)
     widget.frame:SetParent(root.content)
     widget.frame:Show()
     if kind == "check" then armCheck(self, widget) end
+    if kind == "slider" then armSlider(self, widget) end
     return widget
 end
 
@@ -454,7 +638,7 @@ function setters.bar(widget, props)
     if value < 0 then value = 0 elseif value > maximum then value = maximum end
     frame:SetMinMaxValues(0, maximum)
     frame:SetValue(value)
-    frame:SetStatusBarColor(color(props.color, THEME.bar))
+    paintBar(widget, props.color)
     if widget.fontSize ~= THEME.barTextSize then
         applyFont(fontString, THEME.barTextSize)
         widget.fontSize = THEME.barTextSize
@@ -492,8 +676,97 @@ local function itemIcon(itemId)
     return icon
 end
 
-function setters.icon(widget, props)
+local PORTRAIT_REFRESH = 2   -- seconds between portrait redraws (the client renders a 3D head)
+
+-- The game's own portrait of a unit, drawn by the client into the texture.
+local function drawPortrait(widget)
+    local texture, unit = widget.texture, widget.portraitUnit
+    local draw = SetPortraitTexture
+    local ok = type(draw) == "function" and pcall(draw, texture, unit)
+    if ok then
+        texture:SetTexCoord(0, 1, 0, 1)
+    else
+        texture:SetTexture(ICONS.question)
+        texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    end
+    local _, now = pcall(GetTime)
+    widget.portraitAt = plainNumber(now) or 0
+end
+
+-- Drop an icon's countdown (also on a pooled icon that another component drew with one).
+local function clearIconTimer(widget)
+    local cooldown = widget.cooldown
+    if cooldown.Clear then cooldown:Clear() end
+    cooldown:Hide()
+    widget.timerKey, widget.timerStatus = nil, nil
+end
+
+-- Bring an icon's countdown up to date from its timer key. The duration object goes straight
+-- to the Cooldown frame, which takes secrets; plain times are the fallback. Re-read on every
+-- tick, as a timer can restart or end early.
+function Toolkit:_applyIconTimer(widget)
+    local cooldown, state = widget.cooldown, nil
+    local read = self.readTimer
+    if read and widget.timerKey then
+        local ok, result = pcall(read, widget.timerKey)
+        if ok and type(result) == "table" then state = result end
+    end
+    local status = state and state.status or "unknown"
+    if status == "running" then
+        local shown = state.duration ~= nil and cooldown.SetCooldownFromDurationObject ~= nil
+            and pcall(cooldown.SetCooldownFromDurationObject, cooldown, state.duration, true)
+        if shown then
+            widget.timerStatus = "native"
+        else
+            local remaining, total = plainNumber(state.remaining), plainNumber(state.total)
+            local _, now = pcall(GetTime)
+            now = plainNumber(now)
+            shown = remaining ~= nil and total ~= nil and total > 0 and now ~= nil
+                and pcall(cooldown.SetCooldown, cooldown, now - (total - remaining), total)
+            if shown then widget.timerStatus = "plain" end
+        end
+        if shown then
+            cooldown:Show()
+            return
+        end
+        status = "unknown"
+    end
+    if cooldown.Clear then cooldown:Clear() end
+    cooldown:Hide()
+    widget.timerStatus = status == "unknown" and "unknown" or "ready"
+end
+
+function setters.icon(widget, props, toolkit)
     local texture = widget.texture
+    local key = props.timer
+    if type(key) ~= "string" or key == "" then key = nil end
+    if key ~= widget.timerKey then clearIconTimer(widget) end
+    local unit = props.portrait
+    if type(unit) == "string" then
+        local valid = Addon.Timers and Addon.Timers.validUnit
+        widget.portraitUnit = (valid and valid(unit)) and unit or "player"
+        showAll(widget.outline, false)
+        drawPortrait(widget)
+        toolkit:_watchTimer(widget)
+        return
+    end
+    widget.portraitUnit = nil
+    if key then
+        widget.timerKey = key
+        local cooldown = widget.cooldown
+        -- Buffs darken as they run out; cooldowns brighten as they come back.
+        if cooldown.SetReverse then cooldown:SetReverse(string.sub(key, 1, 5) == "aura:") end
+        local countdown = cooldown.GetCountdownFontString and cooldown:GetCountdownFontString()
+        local size = plainNumber(props.size) or 24
+        if countdown then
+            pcall(countdown.SetFont, countdown, STANDARD_TEXT_FONT or THEME.fallbackFont,
+                max(8, min(16, floor(size * 0.4))), "OUTLINE")
+        end
+        toolkit:_watchTimer(widget)
+        toolkit:_applyIconTimer(widget)
+    else
+        toolkit:_unwatchTimer(widget)
+    end
     local chosen, cropped = nil, false
     local requested = Addon.plain(props.texture)
     if type(requested) == "string" then
@@ -507,6 +780,7 @@ function setters.icon(widget, props)
     end
     if chosen == nil then chosen, cropped = ICONS.question, true end
     texture:SetTexture(chosen)
+    showAll(widget.outline, cropped)            -- item art gets a frame; coin glyphs do not
     if cropped then
         texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)   -- trim the built-in icon border
     else
@@ -514,14 +788,247 @@ function setters.icon(widget, props)
     end
 end
 
+function setters.slider(widget, props)
+    local slider = widget.slider
+    local low = plainNumber(props.min) or 0
+    local high = plainNumber(props.max) or low + 1
+    if high <= low then high = low + 1 end
+    local step = plainNumber(props.step) or 0
+    widget.setting = true
+    slider:SetMinMaxValues(low, high)
+    slider:SetValueStep(step > 0 and step or (high - low) / 100)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(step > 0) end
+    -- Mid-drag the thumb stays where the player holds it.
+    if widget.pending == nil then slider:SetValue(plainNumber(props.value) or low) end
+    widget.setting = false
+end
+
 function setters.rect(widget, props)
     widget.texture:SetColorTexture(color(props.color, THEME.rect))
+end
+
+-- timers ----------------------------------------------------------------------------------
+
+local function enumValue(group, name, fallback)
+    local enum = Enum and Enum[group]
+    local value = enum and enum[name]
+    if type(value) == "number" then return value end
+    return fallback
+end
+
+-- Plain seconds as "4m 09s"; the same words as @Duration.
+local function plainDuration(seconds)
+    local fns = ns.FrameCraft.Functions
+    if fns and fns.Duration then return fns.Duration({ seconds = math.ceil(seconds) }) end
+    return tostring(math.ceil(seconds)) .. "s"
+end
+
+-- Draw the bar from a duration object, real or fake. False when the client cannot.
+local function runTimer(widget, duration, fill)
+    local frame = widget.frame
+    if not (duration and frame.SetTimerDuration) then return false end
+    local direction = fill and enumValue("StatusBarTimerDirection", "ElapsedTime", 0)
+        or enumValue("StatusBarTimerDirection", "RemainingTime", 1)
+    local ok = pcall(frame.SetTimerDuration, frame, duration,
+        enumValue("StatusBarInterpolation", "Immediate", 0), direction)
+    return ok
+end
+
+-- A bar that stays full (fill false) or empty (fill true): a fake timer far longer than any
+-- session, started now (FatCooldowns TRICKS.md section 1).
+local function holdBar(widget, full)
+    local fake = widget.fake
+    if fake and fake.SetTimeFromStart then
+        local _, now = pcall(GetTime)
+        if plainNumber(now) and pcall(fake.SetTimeFromStart, fake, now, 1e6)
+            and runTimer(widget, fake, not full) then
+            return
+        end
+    end
+    widget.frame:SetMinMaxValues(0, 1)
+    widget.frame:SetValue(full and 1 or 0)
+end
+
+-- Bring one timer widget up to date. The state's duration object goes to the status bar and
+-- its remaining time to SetFormattedText, both of which take secrets; nothing here compares,
+-- adds or prints a value that might be secret.
+function Toolkit:_applyTimer(widget)
+    local state
+    local read = self.readTimer
+    if read then
+        local ok, result = pcall(read, widget.timerKey)
+        if ok and type(result) == "table" then state = result end
+    end
+    local status = state and state.status or "unknown"
+    local fontString = widget.fontString
+    if status == "ready" or status == "steady" then
+        holdBar(widget, true)
+        fontString:SetText(status == "ready" and "Ready" or "")
+        widget.timerStatus = status
+        return
+    end
+    if status ~= "running" then
+        holdBar(widget, false)
+        fontString:SetText("--")
+        widget.timerStatus = "unknown"
+        return
+    end
+    local remaining, total = plainNumber(state.remaining), plainNumber(state.total)
+    if runTimer(widget, state.duration, state.fill == true) then
+        widget.timerStatus = "native"
+    elseif remaining and total and total > 0 then
+        widget.frame:SetMinMaxValues(0, total)
+        widget.frame:SetValue(state.fill and total - remaining or remaining)
+        widget.timerStatus = "plain"
+    else
+        holdBar(widget, false)
+        widget.timerStatus = "unknown"
+    end
+    if remaining then
+        fontString:SetText(plainDuration(remaining))
+    elseif state.duration and pcall(function()
+            fontString:SetFormattedText("%.0fs", state.duration:GetRemainingDuration())
+        end) then
+        -- the client formats the hidden seconds
+    else
+        fontString:SetText("--")
+    end
+end
+
+-- Bring one unit bar up to date. The values may be secret: they go only to SetMinMaxValues,
+-- SetValue and SetFormattedText, which take secrets; plain values are written as text here.
+function Toolkit:_applyUnit(widget)
+    local state
+    local read = self.readUnit
+    if read then
+        local ok, result = pcall(read, widget.timerKey)
+        if ok and type(result) == "table" then state = result end
+    end
+    local frame, fontString = widget.frame, widget.fontString
+    if not state or state.status ~= "known" then
+        frame:SetMinMaxValues(0, 1)
+        frame:SetValue(0)
+        fontString:SetText("--")
+        widget.timerStatus = "unknown"
+        return
+    end
+    local value, top = state.value, state.max
+    local plainValue, plainMax = plainNumber(value), plainNumber(top)
+    if plainValue and plainMax then
+        if plainMax < 1 then plainMax = 1 end
+        frame:SetMinMaxValues(0, plainMax)
+        frame:SetValue(min(max(plainValue, 0), plainMax))
+        local int = ns.FrameCraft.Util.int
+        fontString:SetText(int(plainValue) .. " / " .. int(plainMax))
+        widget.timerStatus = "plain"
+        return
+    end
+    local shown = pcall(frame.SetMinMaxValues, frame, 0, top) and pcall(frame.SetValue, frame, value)
+    if not shown then
+        frame:SetMinMaxValues(0, 1)
+        frame:SetValue(0)
+        fontString:SetText("--")
+        widget.timerStatus = "unknown"
+        return
+    end
+    widget.timerStatus = "native"
+    if not pcall(fontString.SetFormattedText, fontString, "%d / %d", value, top) then
+        fontString:SetText("")
+    end
+end
+
+function Toolkit:_applyLive(widget)
+    if widget.kind == "icon" then
+        local _, now = pcall(GetTime)
+        now = plainNumber(now)
+        if widget.portraitUnit and now and now - (widget.portraitAt or 0) >= PORTRAIT_REFRESH then
+            drawPortrait(widget)
+        end
+        if widget.timerKey then self:_applyIconTimer(widget) end
+    elseif widget.kind == "unitbar" then
+        self:_applyUnit(widget)
+    else
+        self:_applyTimer(widget)
+    end
+end
+
+function Toolkit:_tickTimers()
+    for widget in pairs(self.timerWidgets) do
+        if live(widget) then
+            self:_applyLive(widget)
+        else
+            self.timerWidgets[widget] = nil
+        end
+    end
+end
+
+function Toolkit:_watchTimer(widget)
+    if not self.timerWidgets[widget] then
+        self.timerWidgets[widget] = true
+        self.timerCount = self.timerCount + 1
+    end
+    if self.timerTicker or not (C_Timer and C_Timer.NewTicker) then return end
+    self.timerTicker = C_Timer.NewTicker(TIMER_TICK, function()
+        safeCall(self, "timer refresh", self._tickTimers, self)
+    end)
+end
+
+function Toolkit:_unwatchTimer(widget)
+    if not self.timerWidgets[widget] then return end
+    self.timerWidgets[widget] = nil
+    self.timerCount = self.timerCount - 1
+    if self.timerCount <= 0 and self.timerTicker then
+        self.timerCount = 0
+        self.timerTicker:Cancel()
+        self.timerTicker = nil
+    end
+end
+
+-- Counts for /framecraft status: how each live timer (kind "timer", the default) or unit bar
+-- (kind "unitbar") is drawn. Plain numbers only.
+function Toolkit:timerReport(kind)
+    kind = kind or "timer"
+    local report = { total = 0, native = 0, plain = 0, ready = 0, unknown = 0 }
+    for widget in pairs(self.timerWidgets) do
+        if live(widget) and widget.kind == kind then
+            report.total = report.total + 1
+            local status = widget.timerStatus or "unknown"
+            report[status] = (report[status] or 0) + 1
+        end
+    end
+    return report
+end
+
+function setters.timer(widget, props, toolkit)
+    local fontString = widget.fontString
+    paintBar(widget, props.color)
+    if widget.fontSize ~= THEME.barTextSize then
+        applyFont(fontString, THEME.barTextSize)
+        widget.fontSize = THEME.barTextSize
+    end
+    local key = props.timer
+    widget.timerKey = type(key) == "string" and key or nil
+    toolkit:_watchTimer(widget)
+    toolkit:_applyTimer(widget)
+end
+
+function setters.unitbar(widget, props, toolkit)
+    local fontString = widget.fontString
+    paintBar(widget, props.color)
+    if widget.fontSize ~= THEME.barTextSize then
+        applyFont(fontString, THEME.barTextSize)
+        widget.fontSize = THEME.barTextSize
+    end
+    local key = props.unit
+    widget.timerKey = type(key) == "string" and key or nil
+    toolkit:_watchTimer(widget)
+    toolkit:_applyUnit(widget)
 end
 
 function Toolkit:setProps(widget, props)
     if not live(widget) then return end
     if type(props) ~= "table" then props = {} end
-    setters[widget.kind](widget, props)
+    setters[widget.kind](widget, props, self)
 end
 
 function Toolkit:setRect(widget, x, y, width, height)
@@ -551,7 +1058,7 @@ end
 
 function Toolkit:on(widget, event, fn)
     if not live(widget) then return end
-    if event ~= "toggle" and event ~= "click" then
+    if event ~= "toggle" and event ~= "click" and event ~= "change" then
         error("on: unknown event '" .. tostring(event) .. "'", 2)
     end
     if fn ~= nil and type(fn) ~= "function" then error("on: handler must be a function", 2) end
@@ -570,11 +1077,32 @@ end
 
 local resetters = {}
 
+function resetters.slider(widget)
+    widget.slider:SetScript("OnValueChanged", nil)
+    widget.slider:SetScript("OnMouseUp", nil)
+    widget.pending = nil
+end
+
 function resetters.text(widget)
     widget.fontString:SetText("")
 end
 
 function resetters.bar(widget)
+    widget.frame:SetMinMaxValues(0, 1)
+    widget.frame:SetValue(0)
+    widget.fontString:SetText("")
+end
+
+function resetters.timer(widget, toolkit)
+    toolkit:_unwatchTimer(widget)
+    widget.timerKey, widget.timerStatus = nil, nil
+    holdBar(widget, false)
+    widget.fontString:SetText("")
+end
+
+function resetters.unitbar(widget, toolkit)
+    toolkit:_unwatchTimer(widget)
+    widget.timerKey, widget.timerStatus = nil, nil
     widget.frame:SetMinMaxValues(0, 1)
     widget.frame:SetValue(0)
     widget.fontString:SetText("")
@@ -589,8 +1117,12 @@ function resetters.check(widget)
     widget.fontString:SetText("")
 end
 
-function resetters.icon(widget)
+function resetters.icon(widget, toolkit)
+    widget.portraitUnit = nil
+    clearIconTimer(widget)
+    toolkit:_unwatchTimer(widget)
     widget.texture:SetTexture(nil)
+    showAll(widget.outline, false)
 end
 
 function resetters.rect(widget)
@@ -606,7 +1138,7 @@ function Toolkit:release(widget)
         frame:SetScript(FRAME_SCRIPTS[i], nil)
     end
     frame:EnableMouse(false)
-    resetters[widget.kind](widget)
+    resetters[widget.kind](widget, self)
     frame:SetParent(self.limbo)
     widget.root.widgets[widget] = nil
     widget.root = nil

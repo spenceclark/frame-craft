@@ -133,10 +133,10 @@ def test_wrong_or_missing_schema(tmp_path: Path, schema: str | None) -> None:
 
 
 def test_incompatible_library_in_manifest(tmp_path: Path) -> None:
-    folder = make_addon(tmp_path, toc=toc_text(library="2.0.0"))
+    folder = make_addon(tmp_path, toc=toc_text(library="1.0.0"))
     check = check_target(folder)
     assert check.valid is False
-    assert "2.0.0" in check.message
+    assert "1.0.0" in check.message
 
 
 def test_schema_only_in_a_comment_does_not_count(tmp_path: Path) -> None:

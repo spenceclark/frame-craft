@@ -146,6 +146,11 @@ code {
     letter-spacing: 0.4px;
 }
 
+.chip.sample {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
 .tag {
     font-weight: 400;
     font-size: 11px;
@@ -155,26 +160,36 @@ code {
 
 /* -- layout --------------------------------------------------------------------------------- */
 
+/* Two columns: describe and your panels on the left, the preview (with save and deploy) taking
+   the rest. With ?dev a third column holds the source and diagnostics. */
 .layout {
     display: grid;
-    grid-template-columns: minmax(300px, 380px) minmax(380px, 1fr) minmax(300px, 420px);
+    grid-template-columns: minmax(300px, 380px) minmax(380px, 1fr);
     gap: 16px;
     padding: 16px 20px;
     align-items: start;
+    max-width: 1720px;
+    margin: 0 auto;
+}
+
+body.dev .layout {
+    grid-template-columns: minmax(300px, 380px) minmax(380px, 1fr) minmax(300px, 420px);
+    max-width: none;
 }
 
 @media (max-width: 1180px) {
-    .layout {
+    body.dev .layout {
         grid-template-columns: minmax(280px, 380px) minmax(360px, 1fr);
     }
 
-    .layout > .column:last-child {
+    body.dev .layout > .column:last-child {
         grid-column: 1 / -1;
     }
 }
 
 @media (max-width: 760px) {
-    .layout {
+    .layout,
+    body.dev .layout {
         grid-template-columns: 1fr;
     }
 }
@@ -284,6 +299,13 @@ button:focus-visible,
 
 .inline input {
     margin-top: 2px;
+}
+
+.hint {
+    align-self: center;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 11.5px;
 }
 
 .actions {
@@ -463,7 +485,8 @@ button.danger {
 
 .stage {
     position: relative;
-    height: 460px;
+    /* The preview takes what the window can give it, within reason. */
+    height: clamp(420px, calc(100vh - 290px), 820px);
     overflow: hidden;
     border-radius: 6px;
     border: 1px solid var(--line);
@@ -473,6 +496,61 @@ button.danger {
         radial-gradient(90% 70% at 10% 100%, rgba(60, 110, 60, 0.75), transparent 65%),
         radial-gradient(70% 60% at 70% 90%, rgba(130, 100, 60, 0.6), transparent 70%),
         linear-gradient(180deg, #33465c, #2a3a2c 70%, #1f2a1f);
+}
+
+.save-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+}
+
+.save-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.save-title input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.target-details {
+    margin-top: 10px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+}
+
+.target-details > summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.target-details > summary::before {
+    content: "▸";
+    font-size: 10px;
+}
+
+.target-details[open] > summary::before {
+    content: "▾";
+}
+
+.target-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.target-details[open] > .target {
+    margin-top: 8px;
 }
 
 .timings {
@@ -585,16 +663,19 @@ button.danger {
 
 /* -- the preview window: what the Lua toolkit's widgets look like ------------------------------ */
 
+/* The game draws the tooltip border (UI-Tooltip-Border) just outside the window, tinted gold
+   while the window can be dragged, on the tooltip's navy (native_toolkit THEME.background). */
 .fc-window {
     position: absolute;
-    border: 1px solid #8a7335;
-    border-radius: 5px;
-    background: rgb(13, 13, 18); /* opaque, as in the game (native_toolkit THEME.background) */
+    border-radius: 4px;
+    background: rgb(18, 18, 36); /* opaque, as in the game */
+    outline: 2px solid #e0b83a;
+    outline-offset: 1px;
     box-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.85),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+        0 0 0 1px rgba(0, 0, 0, 0.9),
+        0 0 0 5px rgba(0, 0, 0, 0.55),
         0 10px 28px rgba(0, 0, 0, 0.55);
-    color: #ebebeb;
+    color: #fff;
     user-select: none;
 }
 
@@ -602,17 +683,26 @@ button.danger {
     height: 24px;
     display: flex;
     align-items: center;
-    justify-content: center;
-    padding: 0 10px;
-    border-bottom: 1px solid rgba(138, 115, 53, 0.75);
-    border-radius: 4px 4px 0 0;
-    background: linear-gradient(180deg, rgba(70, 56, 20, 0.95), rgba(30, 24, 10, 0.95));
+    justify-content: flex-start;
+    position: relative;
+    padding: 0 9px;
     cursor: move;
     touch-action: none;
 }
 
+/* The game's divider under the title, inset like the content. */
+.fc-titlebar::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    height: 1px;
+    background: rgba(255, 209, 0, 0.3);
+}
+
 .fc-title {
-    font: 600 13px/1 var(--fc-font);
+    font: 12px/1 var(--fc-font);
     color: var(--gold);
     text-shadow: 1px 1px 0 #000;
     overflow: hidden;
@@ -635,8 +725,8 @@ button.danger {
     line-height: 1.25;
     white-space: pre;
     text-overflow: ellipsis;
-    color: #ebebeb;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
 }
 
 .fc-text.fc-wrap {
@@ -655,9 +745,8 @@ button.danger {
 }
 
 .fc-bar {
-    background: rgba(0, 0, 0, 0.65);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.75);
+    box-shadow: 0 0 0 1px #000; /* the game's 1px black outline, outside the bar */
 }
 
 .fc-bar-fill {
@@ -723,14 +812,41 @@ button.danger {
 .fc-icon {
     display: grid;
     place-items: center;
-    border: 1px solid #6b6b6b;
-    border-radius: 3px;
+    border: 1px solid #000;
     background: rgba(0, 0, 0, 0.6);
     color: #9a9a9a;
     font-family: var(--fc-font);
 }
 
+/* An icon with a timer: darkened, with the time left on it, as the game's cooldown swipe. */
+.fc-icon-running {
+    color: #5a5a5a;   /* .fc-w is absolutely placed, so it already holds the time overlay */
+}
+
+.fc-icon-time {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-weight: bold;
+    text-shadow: 0 0 2px #000, 0 0 2px #000;
+}
+
 .fc-interactive {
+    cursor: pointer;
+}
+
+.fc-slider {
+    display: flex;
+    align-items: center;
+}
+
+.fc-slider-input {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--gold);
     cursor: pointer;
 }
 

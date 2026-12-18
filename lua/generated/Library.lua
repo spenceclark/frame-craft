@@ -2,7 +2,7 @@
 local _, ns = ...
 ns.FrameCraftLibrary = {
     id = "framecraft",
-    version = "1.0.0",
+    version = "2.3.0",
     root = "Panel",
     componentOrder = {
         "Panel",
@@ -10,10 +10,14 @@ ns.FrameCraftLibrary = {
         "Row",
         "Text",
         "ProgressBar",
+        "Timer",
+        "UnitBar",
         "Checklist",
-        "GoldBalance",
-        "BagCapacity",
-        "ItemTracker",
+        "Grid",
+        "Tabs",
+        "Icon",
+        "CharacterPortrait",
+        "Slider",
     },
     components = {
         Panel = {
@@ -40,10 +44,14 @@ ns.FrameCraftLibrary = {
                                 "Row",
                                 "Text",
                                 "ProgressBar",
+                                "Timer",
+                                "UnitBar",
                                 "Checklist",
-                                "GoldBalance",
-                                "BagCapacity",
-                                "ItemTracker",
+                                "Grid",
+                                "Tabs",
+                                "Icon",
+                                "CharacterPortrait",
+                                "Slider",
                             },
                         },
                         maxItems = 32,
@@ -63,7 +71,7 @@ ns.FrameCraftLibrary = {
         },
         Column = {
             name = "Column",
-            description = "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6.",
+            description = "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6. Holds up to 60 children, so it suits a list built with @Each.",
             props = {
                 {
                     name = "children",
@@ -77,13 +85,17 @@ ns.FrameCraftLibrary = {
                                 "Row",
                                 "Text",
                                 "ProgressBar",
+                                "Timer",
+                                "UnitBar",
                                 "Checklist",
-                                "GoldBalance",
-                                "BagCapacity",
-                                "ItemTracker",
+                                "Grid",
+                                "Tabs",
+                                "Icon",
+                                "CharacterPortrait",
+                                "Slider",
                             },
                         },
-                        maxItems = 32,
+                        maxItems = 60,
                     },
                 },
                 {
@@ -114,10 +126,14 @@ ns.FrameCraftLibrary = {
                                 "Row",
                                 "Text",
                                 "ProgressBar",
+                                "Timer",
+                                "UnitBar",
                                 "Checklist",
-                                "GoldBalance",
-                                "BagCapacity",
-                                "ItemTracker",
+                                "Grid",
+                                "Tabs",
+                                "Icon",
+                                "CharacterPortrait",
+                                "Slider",
                             },
                         },
                         maxItems = 6,
@@ -137,7 +153,7 @@ ns.FrameCraftLibrary = {
         },
         Text = {
             name = "Text",
-            description = "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100.",
+            description = "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100. icon is a game icon id from a query row, drawn before the text.",
             props = {
                 {
                     name = "content",
@@ -165,12 +181,22 @@ ns.FrameCraftLibrary = {
                         format = "color",
                     },
                 },
+                {
+                    name = "icon",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 99999999,
+                    },
+                },
             },
             category = "display",
         },
         ProgressBar = {
             name = "ProgressBar",
-            description = "A labelled bar for a fixed amount you state yourself, shown as value / maximum. maximum must be above 0. For live game values use BagCapacity or ItemTracker instead. color as for Text.",
+            description = "A labelled bar shown as value / maximum, for progress toward a real limit: a fixed goal, or a value and its maximum read from a query (for example p.level and p.max). maximum must be above 0. A number with no maximum (a stat, a count, a chance) is Text, never a bar with an invented maximum such as 1 or 100. color as for Text. icon is a game icon id taken from a query row (such as p.icon), drawn left of the bar.",
             props = {
                 {
                     name = "label",
@@ -207,6 +233,111 @@ ns.FrameCraftLibrary = {
                         format = "color",
                     },
                 },
+                {
+                    name = "icon",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 99999999,
+                    },
+                },
+            },
+            category = "display",
+        },
+        Timer = {
+            name = "Timer",
+            description = "A labelled bar the game itself counts down, for a timer key taken from a query row (such as c.timer from cooldowns). It keeps counting in combat, when addons cannot read the times, and shows the time left, Ready when done, or -- when the game hides it. The only way to show how long a cooldown has left. color as for Text. icon as for ProgressBar.",
+            props = {
+                {
+                    name = "label",
+                    required = true,
+                    schema = {
+                        kind = "string",
+                        maxLength = 80,
+                    },
+                },
+                {
+                    name = "timer",
+                    required = true,
+                    schema = {
+                        kind = "string",
+                        maxLength = 40,
+                    },
+                },
+                {
+                    name = "color",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        maxLength = 16,
+                        format = "color",
+                    },
+                },
+                {
+                    name = "icon",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 99999999,
+                    },
+                },
+            },
+            category = "display",
+        },
+        UnitBar = {
+            name = "UnitBar",
+            description = "A labelled bar of a unit's health or power that the game fills itself, so it stays right in combat when addons cannot read the numbers. unit is player, target, pet, focus, party1 to party4 or raid1 to raid40, or a row's unit field (such as m.unit from group). kind is health (default) or power (mana, rage or energy). Shows value / maximum, or -- when the unit is not there. color as for Text; default green for health, blue for power. icon as for ProgressBar.",
+            props = {
+                {
+                    name = "label",
+                    required = true,
+                    schema = {
+                        kind = "string",
+                        maxLength = 80,
+                    },
+                },
+                {
+                    name = "unit",
+                    required = true,
+                    schema = {
+                        kind = "string",
+                        maxLength = 16,
+                    },
+                },
+                {
+                    name = "kind",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        enum = {
+                            "health",
+                            "power",
+                        },
+                    },
+                },
+                {
+                    name = "color",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        maxLength = 16,
+                        format = "color",
+                    },
+                },
+                {
+                    name = "icon",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 99999999,
+                    },
+                },
             },
             category = "display",
         },
@@ -238,10 +369,126 @@ ns.FrameCraftLibrary = {
             },
             category = "interactive",
         },
-        GoldBalance = {
-            name = "GoldBalance",
-            description = "The current character's money as gold, silver and copper; updates live. label defaults to Gold.",
+        Grid = {
+            name = "Grid",
+            description = "Places children in rows of equal cells, columns per row (1 to 4, default 2). Use for many small items of the same kind, such as a grid of Icons or short stat lines; use Row for two to four items. gap as for Row.",
             props = {
+                {
+                    name = "children",
+                    required = true,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "component",
+                            names = {
+                                "Column",
+                                "Row",
+                                "Text",
+                                "ProgressBar",
+                                "Timer",
+                                "UnitBar",
+                                "Checklist",
+                                "Grid",
+                                "Tabs",
+                                "Icon",
+                                "CharacterPortrait",
+                                "Slider",
+                            },
+                        },
+                        maxItems = 40,
+                    },
+                },
+                {
+                    name = "columns",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 4,
+                    },
+                },
+                {
+                    name = "gap",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        minimum = 0,
+                        maximum = 32,
+                    },
+                },
+            },
+            category = "layout",
+        },
+        Tabs = {
+            name = "Tabs",
+            description = "Pages the player switches between with a row of tab names; only the chosen page is shown and the choice is saved. tabs are the names, children the pages in the same order (one component each, usually a Column). Two to five tabs. Use it when a panel would otherwise be too long, not for a few lines.",
+            props = {
+                {
+                    name = "tabs",
+                    required = true,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "string",
+                            maxLength = 24,
+                        },
+                        maxItems = 5,
+                        minItems = 1,
+                    },
+                },
+                {
+                    name = "children",
+                    required = true,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "component",
+                            names = {
+                                "Column",
+                                "Row",
+                                "Text",
+                                "ProgressBar",
+                                "Timer",
+                                "UnitBar",
+                                "Checklist",
+                                "Grid",
+                                "Tabs",
+                                "Icon",
+                                "CharacterPortrait",
+                                "Slider",
+                            },
+                        },
+                        maxItems = 5,
+                        minItems = 1,
+                    },
+                },
+            },
+            category = "layout",
+        },
+        Icon = {
+            name = "Icon",
+            description = "A game icon as a square, with an optional caption under it. icon is a game icon id taken from a query row (such as e.icon); a question mark is drawn while it is missing. size 12 to 64, default 24. timer is a timer key from the same row (such as a.timer from auras or c.timer from cooldowns): the game then darkens the icon as the time runs and counts the seconds on it, also in combat. Good inside a Grid or a Row; for buffs or cooldowns shown as icons, always pass the timer.",
+            props = {
+                {
+                    name = "icon",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        integer = true,
+                        minimum = 1,
+                        maximum = 99999999,
+                    },
+                },
+                {
+                    name = "size",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        minimum = 12,
+                        maximum = 64,
+                    },
+                },
                 {
                     name = "label",
                     required = false,
@@ -250,15 +497,8 @@ ns.FrameCraftLibrary = {
                         maxLength = 40,
                     },
                 },
-            },
-            category = "game",
-        },
-        BagCapacity = {
-            name = "BagCapacity",
-            description = "A bar of occupied bag slots out of total bag slots; updates live. label defaults to Bags.",
-            props = {
                 {
-                    name = "label",
+                    name = "timer",
                     required = false,
                     schema = {
                         kind = "string",
@@ -266,36 +506,300 @@ ns.FrameCraftLibrary = {
                     },
                 },
             },
-            category = "game",
+            category = "display",
         },
-        ItemTracker = {
-            name = "ItemTracker",
-            description = "A bar of how many of one item the character carries against a goal; updates live and shows the item's name. itemId is the numeric game item id; only use ids the user gave or that you are sure of. goal is the target count, 1 to 100000.",
+        CharacterPortrait = {
+            name = "CharacterPortrait",
+            description = "The game's own round portrait of a unit, drawn by the client. unit as for UnitBar, default player; size 24 to 128, default 64. Put it in a Row beside the name and level.",
             props = {
                 {
-                    name = "itemId",
-                    required = true,
+                    name = "unit",
+                    required = false,
                     schema = {
-                        kind = "number",
-                        integer = true,
-                        minimum = 1,
-                        maximum = 9999999,
+                        kind = "string",
+                        maxLength = 16,
                     },
                 },
                 {
-                    name = "goal",
-                    required = true,
+                    name = "size",
+                    required = false,
                     schema = {
                         kind = "number",
-                        integer = true,
-                        minimum = 1,
-                        maximum = 100000,
+                        minimum = 24,
+                        maximum = 128,
                     },
                 },
             },
-            category = "game",
+            category = "display",
+        },
+        Slider = {
+            name = "Slider",
+            description = "A slider the player drags to pick a number between min and max (step default 1). value is a state variable declared with a default, such as $goal = 50; other components read it (ProgressBar(i.name, i.count, $goal)), and the choice is saved. The label shows the current value.",
+            props = {
+                {
+                    name = "label",
+                    required = true,
+                    schema = {
+                        kind = "string",
+                        maxLength = 80,
+                    },
+                },
+                {
+                    name = "value",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                    binding = true,
+                },
+                {
+                    name = "min",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+                {
+                    name = "max",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+                {
+                    name = "step",
+                    required = false,
+                    schema = {
+                        kind = "number",
+                        minimum = 0,
+                    },
+                },
+            },
+            category = "interactive",
         },
     },
-    functions = {},
+    functions = {
+        Money = {
+            params = {
+                {
+                    name = "copper",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+            },
+            returns = {
+                kind = "string",
+            },
+        },
+        Duration = {
+            params = {
+                {
+                    name = "seconds",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+            },
+            returns = {
+                kind = "string",
+            },
+        },
+        Percent = {
+            params = {
+                {
+                    name = "value",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+                {
+                    name = "maximum",
+                    required = true,
+                    schema = {
+                        kind = "number",
+                    },
+                },
+            },
+            returns = {
+                kind = "string",
+            },
+        },
+    },
     actions = {},
+    tools = {
+        player = {
+            name = "player",
+            args = {},
+        },
+        money = {
+            name = "money",
+            args = {},
+        },
+        bags = {
+            name = "bags",
+            args = {},
+        },
+        items = {
+            name = "items",
+            args = {
+                {
+                    name = "names",
+                    required = false,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "string",
+                            maxLength = 80,
+                            minLength = 1,
+                        },
+                        maxItems = 20,
+                        minItems = 1,
+                    },
+                },
+                {
+                    name = "itemIds",
+                    required = false,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "number",
+                            integer = true,
+                            minimum = 1,
+                            maximum = 9999999,
+                        },
+                        maxItems = 20,
+                        minItems = 1,
+                    },
+                },
+            },
+        },
+        professions = {
+            name = "professions",
+            args = {},
+        },
+        skills = {
+            name = "skills",
+            args = {},
+        },
+        reputations = {
+            name = "reputations",
+            args = {},
+        },
+        quests = {
+            name = "quests",
+            args = {},
+        },
+        durability = {
+            name = "durability",
+            args = {},
+        },
+        equipment = {
+            name = "equipment",
+            args = {},
+        },
+        currencies = {
+            name = "currencies",
+            args = {},
+        },
+        auras = {
+            name = "auras",
+            args = {
+                {
+                    name = "unit",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        enum = {
+                            "player",
+                            "target",
+                            "focus",
+                            "pet",
+                        },
+                    },
+                },
+                {
+                    name = "kind",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        enum = {
+                            "helpful",
+                            "harmful",
+                        },
+                    },
+                },
+            },
+        },
+        cooldowns = {
+            name = "cooldowns",
+            args = {
+                {
+                    name = "spells",
+                    required = true,
+                    schema = {
+                        kind = "array",
+                        items = {
+                            kind = "string",
+                            maxLength = 60,
+                            minLength = 1,
+                        },
+                        maxItems = 12,
+                        minItems = 1,
+                    },
+                },
+            },
+        },
+        group = {
+            name = "group",
+            args = {},
+        },
+        lockouts = {
+            name = "lockouts",
+            args = {},
+        },
+        location = {
+            name = "location",
+            args = {},
+        },
+        time = {
+            name = "time",
+            args = {},
+        },
+        stats = {
+            name = "stats",
+            args = {},
+        },
+        pvp = {
+            name = "pvp",
+            args = {},
+        },
+        friends = {
+            name = "friends",
+            args = {
+                {
+                    name = "list",
+                    required = false,
+                    schema = {
+                        kind = "string",
+                        enum = {
+                            "friends",
+                            "guild",
+                        },
+                    },
+                },
+            },
+        },
+        pet = {
+            name = "pet",
+            args = {},
+        },
+        mail = {
+            name = "mail",
+            args = {},
+        },
+    },
 }

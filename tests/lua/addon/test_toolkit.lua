@@ -527,3 +527,85 @@ T.test("destroyAll returns every window and widget to the pools", function()
     T.eq(#toolkit.pools.text, 3)
     T.eq(#toolkit.pools.bar, 3)
 end)
+
+-- native look ----------------------------------------------------------------------------
+
+local function fourNumbers(list)
+    return { list[1], list[2], list[3], list[4] }
+end
+
+T.test("windows wear the tooltip border: gold while unlocked, silver once locked", function()
+    local prefs = { p = { locked = false, hidden = false } }
+    local toolkit = newToolkit(prefs)
+    local root = toolkit:createRoot("p")
+    local THEME = Toolkit.THEME
+    T.eq(#root.edges, 8, "four corners and four edges")
+    for i = 1, 8 do
+        local piece = root.edges[i]
+        T.eq(piece.texture, THEME.windowBorder)
+        T.eq(#piece.texCoord, 8, "cut with the eight-number SetTexCoord")
+        T.eq(fourNumbers(piece.vertexColor), THEME.borderUnlocked)
+    end
+    -- drawn around the frame, so the window keeps its size
+    local corner = root.edges[1]
+    T.ok(anchor(corner).relativeTo == root.frame)
+    T.eq({ anchor(corner).x, anchor(corner).y }, { -THEME.windowBorderOutset, THEME.windowBorderOutset })
+    toolkit:setLocked("p", true)
+    for i = 1, 8 do T.eq(fourNumbers(root.edges[i].vertexColor), THEME.borderLocked) end
+end)
+
+T.test("all text carries the game's one-pixel drop shadow", function()
+    local toolkit = newToolkit()
+    local root = toolkit:createRoot("p")
+    T.eq(root.titleText.shadowOffset, { 1, -1 })
+    local text = toolkit:create(root, "text", "k#t")
+    toolkit:setProps(text, { text = "Hello", size = 14 })
+    T.eq(text.fontString.shadowOffset, { 1, -1 })
+    T.eq(text.fontString.shadowColor, Toolkit.THEME.shadow)
+    local bar = toolkit:create(root, "bar", "k#b")
+    T.eq(bar.fontString.shadowOffset, { 1, -1 })
+end)
+
+T.test("bars get a dark backing in their own colour and a black outline", function()
+    local toolkit = newToolkit()
+    local root = toolkit:createRoot("p")
+    local bar = toolkit:create(root, "bar", "k#b")
+    toolkit:setProps(bar, { value = 1, max = 2, color = { r = 0.8, g = 0.4, b = 0, a = 1 } })
+    T.eq(bar.frame.barColor, { 0.8, 0.4, 0, 1 })
+    local k = Toolkit.THEME.barBackdrop
+    T.eq(bar.background.color, { 0.8 * k, 0.4 * k, 0, 1 })
+    T.eq(#bar.outline, 4)
+    for i = 1, 4 do T.eq(bar.outline[i].color, Toolkit.THEME.outline) end
+end)
+
+T.test("item icons are framed, coin glyphs and portraits are not", function()
+    local toolkit = newToolkit()
+    local root = toolkit:createRoot("p")
+    local icon = toolkit:create(root, "icon", "k#i")
+    toolkit:setProps(icon, { texture = "gold" })
+    T.eq(icon.outline[1].shown, false)
+    toolkit:setProps(icon, { texture = 134400 })
+    T.eq(icon.outline[1].shown, true)
+    toolkit:setProps(icon, { portrait = "player" })
+    T.eq(icon.outline[1].shown, false)
+    toolkit:setProps(icon, { texture = 134400 })
+    toolkit:release(icon)
+    T.eq(icon.outline[1].shown, false, "a pooled icon starts unframed")
+end)
+
+T.test("tick boxes press like the game's and sliders sit on the options-menu track", function()
+    local toolkit = newToolkit()
+    local root = toolkit:createRoot("p")
+    local THEME = Toolkit.THEME
+    local check = toolkit:create(root, "check", "k#c")
+    T.eq(check.button.normalTexture, THEME.checkBoxTexture)
+    T.eq(check.button.pushedTexture, THEME.checkPushedTexture)
+    local slider = toolkit:create(root, "slider", "k#s")
+    local seen = {}
+    for _, region in ipairs(W.regions) do
+        if region.parent == slider.frame and region.texture then seen[region.texture] = (seen[region.texture] or 0) + 1 end
+    end
+    T.eq(seen[THEME.sliderBorder], 8)
+    T.eq(seen[THEME.sliderBackground], 1)
+    T.eq(slider.track.height, THEME.sliderTrack)
+end)

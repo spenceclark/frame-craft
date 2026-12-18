@@ -160,7 +160,9 @@ def test_bundled_example_is_a_valid_program_for_the_shipped_runtime() -> None:
     host.load_file(config.ADDON_SRC_DIR / config.GENERATED_FILE_NAME)
     source = host.ns["generated"]["panels"][1]["source"]
     try:
-        result = host.call("OpenUI.parse", source, host.ns["FrameCraftLibrary"])
+        options = host.to_lua({})
+        options["functions"] = host.ns["FrameCraft"]["Functions"]
+        result = host.call("OpenUI.parse", source, host.ns["FrameCraftLibrary"], options)
     except LuaHostError as exc:
         pytest.skip(f"the OpenUI runtime cannot parse yet: {exc}")
     verdict: Any = host.call("FrameCraft.isDeployable", result)
@@ -204,14 +206,15 @@ def test_probe_records_the_client_api_without_touching_secrets(
     assert probe.version == 1
     assert list(probe.errors.values()) == []
     assert probe.found["GetSkillLineInfo"] == "function"
-    assert "GetProfessions" in list(probe.missing.values())
+    assert "GetQuestLogTitle" in list(probe.missing.values())
     assert "PLAYER_MONEY" in list(probe.events.known.values())
-    assert "SKILL_LINES_CHANGED" in list(probe.events.unknown.values())
+    assert "TRADE_SKILL_UPDATE" in list(probe.events.unknown.values())
     herbalism = probe.samples["GetSkillLineInfo(2)"]
     assert herbalism[1] == "Herbalism" and herbalism[4] == 150 and herbalism[7] == 300
     assert probe.samples["GetMoney"][1] == "<secret>"
     assert "boom" in str(probe.samples["GetNumFactions"].error)
-    assert probe.samples["GetProfessions"] == "<missing>"
+    assert probe.samples["GetWatchedFactionInfo"] == "<missing>"
+    assert probe.samples["GetProfessions"][1] == 6
     assert list(probe.docs.functions.values()) == ["C_Test.Get(id:number) > v:string?"]
     assert list(probe.docs.events.values()) == ["TEST_EVENT()"]
     assert list(probe.docs.tables.values()) == ["C_Test.Info Structure {level:number}"]

@@ -43,6 +43,7 @@ from framecraft.panels import (
     StoreWriteError,
     StudioError,
     atomic_write_bytes,
+    check_prompt,
     check_source,
     check_title,
     dump_json,
@@ -646,10 +647,13 @@ class DeploymentService:
     def get_panel(self, panel_id: str) -> PanelJson:
         return self._view(self.panels.get(panel_id))
 
-    def create_panel(self, title: str, source: str, *, enabled: bool = True) -> PanelJson:
+    def create_panel(
+        self, title: str, source: str, *, enabled: bool = True, prompt: str = ""
+    ) -> PanelJson:
         """Save a new panel. The source must pass Lua validation."""
+        check_prompt(prompt)
         self._validate_for_save(check_title(title), source)
-        return self._view(self.panels.create(title, source, enabled=enabled))
+        return self._view(self.panels.create(title, source, enabled=enabled, prompt=prompt))
 
     def update_panel(
         self,
@@ -658,14 +662,19 @@ class DeploymentService:
         title: str | None = None,
         source: str | None = None,
         enabled: bool | None = None,
+        prompt: str | None = None,
     ) -> PanelJson:
         """Change a panel. The validator only runs when the source actually changes."""
         current = self.panels.get(panel_id)
         if title is not None:
             check_title(title)
+        if prompt is not None:
+            check_prompt(prompt)
         if source is not None and source != current.source:
             self._validate_for_save(current.title, source)
-        return self._view(self.panels.update(panel_id, title=title, source=source, enabled=enabled))
+        return self._view(
+            self.panels.update(panel_id, title=title, source=source, enabled=enabled, prompt=prompt)
+        )
 
     def upsert_panel(
         self, panel_id: str, *, title: str, source: str, enabled: bool = True

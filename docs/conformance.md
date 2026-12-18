@@ -89,13 +89,19 @@ The runtime's own tests (`tests/lua/openui`, 123 tests, each on three Lua versio
 - **Level 2 behaviour.** Nothing is executed: no action plan runs, no event is sent, no `@Set` or
   `@Reset` changes state, no form state or input is tracked. Action props evaluate to the
   serializable `Action` plan of language.md section 6.3 and the host decides what to do with it.
-- **Queries and mutations.** `Query(...)` and `Mutation(...)` statements are parsed and classified,
-  and never run. A reference to a query reads its declared default (third argument); a reference to
-  a mutation reads `{ status = "idle", data = null, error = null }`. Each one is listed in
-  `result.unsupported`. No refresh interval, no re-run on state change, no `@Run`.
-- Error codes tied to running queries, tools and renderers are never reported: `query-cycle`
-  (queries that read each other are not detected, since no query runs), `tool-not-found`,
-  `tool-error`, `mcp-error` and `render-error`.
+- **Mutations.** `Mutation(...)` statements are parsed and classified, and never run. A reference
+  to a mutation reads `{ status = "idle", data = null, error = null }`. No `@Run`.
+- **Queries, partly (FrameCraft extension).** With a library that has no `tools` (the conformance
+  library), `Query(...)` is parsed, never run, a reference reads its declared default (third
+  argument), and the statement is listed in `result.unsupported`, as before. With a library that
+  declares `tools` (FrameCraft's own), the runtime checks each query (`tool-not-found`, argument
+  checks) and lists it in `result.queries`; the host runs it and hands the result back with
+  `session:setQueryResult` (`docs/contracts.md` sections 4 and 5.2). The runtime itself fetches
+  nothing: no `__openui_*` fetch-state keys, no `query-cycle` detection (queries run in parallel
+  and a query whose arguments read another query's result is re-run when its arguments change).
+  The level 2 query fixtures stay skipped: the conformance harness has no tool runner.
+- Error codes tied to running tools and renderers are never reported: `query-cycle`, `tool-error`,
+  `mcp-error` and `render-error`. `tool-not-found` is reported only with a library that has `tools`.
 - Reactive re-evaluation. A result is a snapshot for the current state. The host changes state with
   `session:setState(name, value)` and reads the result again. Scanning and parsing are incremental;
   evaluation runs over the whole tree each time the parse state changed and a result is read.

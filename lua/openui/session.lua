@@ -190,6 +190,27 @@ local function ingest(self, chunk, final)
     return true
 end
 
+-- A copy of a query result with every list cut to `keep` of its length (at least one item kept
+-- when the list was not empty). Used when live data is too large for the evaluation limits.
+local function trimmed(v, keep, depth)
+    if type(v) ~= "table" or v == OpenUI.null or depth > 12 then return v end
+    if getmetatable(v) ~= nil and not OpenUI.isArray(v) then return v end
+    local out = {}
+    if OpenUI.isArray(v) then
+        local n = #v
+        local limit = math.floor(n * keep)
+        if limit < 1 and n > 0 then limit = 1 end
+        for i = 1, limit do out[i] = trimmed(v[i], keep, depth + 1) end
+        return OpenUI.array(out)
+    end
+    for key, value in pairs(v) do out[key] = trimmed(value, keep, depth + 1) end
+    return out
+end
+
+local function hasQueryResults(self)
+    return self.queryResults ~= nil and next(self.queryResults) ~= nil
+end
+
 local function evaluate(self)
     if self.failure then return failureResult(self, self.failure) end
     if self.evalFailure and not self.finished then
@@ -206,7 +227,7 @@ local function evaluate(self)
         stmts[pending.name] = pending
         order[#order + 1] = pending.name
     end
-    local ok, result = pcall(Eval.run, {
+    local input = {
         library = self.library,
         stmts = stmts,
         order = order,
@@ -219,7 +240,41 @@ local function evaluate(self)
         -- Text that is only whitespace and comments does not count as text.
         hasText = Lexer.hasContent(self.text),
         invalid = self.invalid,
-    })
+        queryResults = self.queryResults,
+    }
+    local ok, result = pcall(Eval.run, input)
+    local dataOverflow = false
+    -- Live data must not blank a panel for good: when query results push the program over an
+    -- evaluation limit, show fewer rows and say so. The program itself was within limits.
+    if not ok and self.finished and hasQueryResults(self)
+        and type(result) == "table" and result.openuiLimit then
+        local limit = result.openuiLimit
+        -- Over the limit without any data too: the program itself is too large (sticky below).
+        input.queryResults = {}
+        local fits = pcall(Eval.run, input)
+        local keep = 0.5
+        for _ = 1, fits and 8 or 0 do
+            local cut = {}
+            for name, value in pairs(self.queryResults) do cut[name] = trimmed(value, keep, 0) end
+            input.queryResults = cut
+            ok, result = pcall(Eval.run, input)
+            if ok then
+                result.errors[#result.errors + 1] = {
+                    source = "runtime",
+                    code = "data-truncated",
+                    severity = "warning",
+                    limit = limit,
+                    message = "the live data was too large for the panel; only part of each list is shown",
+                    hint = "Show fewer rows, for example with @Filter, or split the panel",
+                }
+                break
+            end
+            if type(result) ~= "table" or not result.openuiLimit then break end
+            keep = keep / 2
+        end
+        -- Still too large: the failure below is not sticky, the next result may fit again.
+        if not ok and fits then dataOverflow = true end
+    end
     if usePending then
         stmts[pending.name] = nil
         order[#order] = nil
@@ -227,7 +282,7 @@ local function evaluate(self)
     if not ok then
         local failure = toFailure(result)
         -- Limits are final for this stream; other failures may clear with more input.
-        if failure.code == "limit-exceeded" then
+        if failure.code == "limit-exceeded" and not dataOverflow then
             if self.finished then self.failure = failure else self.evalFailure = failure end
         end
         result = failureResult(self, failure)
@@ -279,6 +334,9 @@ function OpenUI.new(opts)
         functions = opts.functions or {},
         onUpdate = opts.onUpdate,
         userState = userState,
+        -- Extension: the host runs queries (Session:setQueryResult). nil keeps queries on their
+        -- defaults, exactly as language.md section 10 allows.
+        queryResults = opts.queries and {} or nil,
         disposed = false,
     }, Session)
     resetStream(self)
@@ -334,6 +392,18 @@ function Session:setState(name, value)
     return self
 end
 
+-- Extension: the latest result of a query statement, as OpenUI values (OpenUI.fromLua). The
+-- next result reads it instead of the query's defaults. Only for a session made with
+-- `queries = true`; ignored otherwise. A nil value forgets the result.
+function Session:setQueryResult(name, value)
+    if self.disposed or type(name) ~= "string" or not self.queryResults then return self end
+    local before = self.revision
+    self.queryResults[name] = value
+    self.revision = self.revision + 1
+    refresh(self, before)
+    return self
+end
+
 function Session:dispose()
     self.disposed = true
     self.onUpdate = nil
@@ -341,6 +411,7 @@ function Session:dispose()
     self.raw, self.text = "", ""
     self.stmts, self.order, self.pending, self.invalid = {}, {}, nil, {}
     self.userState = {}
+    if self.queryResults then self.queryResults = {} end
 end
 
 -- Batch parse: new + append + finish. opts: limits, functions, state.

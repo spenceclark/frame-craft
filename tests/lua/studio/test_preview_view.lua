@@ -78,10 +78,10 @@ local function gathering()
         width = 320,
         children = {
             node("Row", "root/c1", { children = {
-                node("GoldBalance", "root/c1/c1", { label = "Gold" }, "gold"),
-                node("BagCapacity", "root/c1/c2", { label = "Bags" }, "bags"),
+                node("Text", "root/c1/c1", { content = "123g 45s 67c" }, "gold"),
+                node("ProgressBar", "root/c1/c2", { label = "Bags", value = 37, maximum = 68 }, "bags"),
             } }, "overview"),
-            node("ItemTracker", "root/c2", { itemId = 3858, goal = 50 }, "ore"),
+            node("ProgressBar", "root/c2", { label = "Mithril Ore", value = 23, maximum = 50, icon = 134400 }, "ore"),
             node("Checklist", "root/c3", { title = "Tonight", items = { "Visit trainer", "Check mail" } }, "goals"),
         },
     }, "root")
@@ -109,10 +109,10 @@ T.test("a tree becomes commands only after the tick the view asked for", functio
     T.eq(host.count("root.create"), 1)
     T.ok(host.count("create") >= 8)
     local widgets = host.widgets()
-    T.ok(host.text("123g 45s 67c"), "mock money")
-    T.ok(host.text("37 / 68"), "mock bag slots")
-    T.ok(host.text("Mithril Ore"), "mock item name")
-    T.ok(host.text("23 / 50"), "mock item count against the goal")
+    T.ok(host.text("123g 45s 67c"), "money")
+    T.ok(host.text("37 / 68"), "bag slots")
+    T.ok(host.text("Mithril Ore"), "item name")
+    T.ok(host.text("23 / 50"), "item count against the goal")
     T.ok(host.bar(23, 50), "item bar")
     T.ok(host.bar(37, 68), "bag bar")
     T.eq(host.check("Check mail").props.op, "props.check")
@@ -125,17 +125,38 @@ T.test("a tree becomes commands only after the tick the view asked for", functio
     end
 end)
 
+local LIVE = table.concat({
+    'root = Panel("Gathering dashboard", [gold, ore])',
+    'gold = Text(@Money(money.copper))',
+    'ore = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50)))',
+    'money = Query("money", {}, {copper: 0})',
+    'items = Query("items", {itemIds: [3858]}, {rows: []})',
+}, "\n")
+
+local function live()
+    local host = newHost()
+    local toolkit = Studio.PreviewToolkit.new(host)
+    local data = Studio.MockData.new()
+    local panel = FC.Renderer.new({ toolkit = toolkit, data = data, store = {}, panelId = "p1",
+        title = "Fallback" })
+    panel:setSource(LIVE)
+    return panel, toolkit, data, host
+end
+
 T.test("a poked mock value repaints in place without new widgets", function()
-    local view, toolkit, data, host = setup()
-    view:setTree(gathering(), true)
+    local _, toolkit, data, host = live()
     toolkit:tick()
+    T.ok(host.text("Mithril Ore"), "mock item name")
+    T.ok(host.text("23 / 50"), "mock item count against the goal")
     local created, schedules = host.count("create"), host.count("schedule")
     local moneyId = host.text("123g 45s 67c").id
     T.eq(data:poke("money", nil, 990000), true)
     T.eq(host.count("schedule"), schedules + 1)
     toolkit:tick()
+    toolkit:tick()
     T.eq(host.text("99g 0s 0c").id, moneyId, "the same text widget shows the new amount")
     data:poke("item", 3858, 50)
+    toolkit:tick()
     toolkit:tick()
     T.ok(host.text("50 / 50"))
     T.ok(host.bar(50, 50))
@@ -158,11 +179,10 @@ T.test("a toggle from the page ticks the checklist and survives a repaint", func
 end)
 
 T.test("destroy releases every widget, the root and the data subscriptions", function()
-    local view, toolkit, data, host = setup()
-    view:setTree(gathering(), true)
+    local panel, toolkit, data, host = live()
     toolkit:tick()
-    T.ok(data:subscriptionCount() >= 3)
-    view:destroy()
+    T.eq(data:subscriptionCount(), 2)
+    panel:destroy()
     T.eq(host.count("release"), host.count("create"))
     T.eq(host.count("root.destroy"), 1)
     T.eq(host.count("warn"), 0)

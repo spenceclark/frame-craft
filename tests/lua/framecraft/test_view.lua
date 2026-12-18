@@ -8,10 +8,11 @@ local function node(kind, path, props, statementId)
     return { type = kind, path = path, props = props or {}, statementId = statementId }
 end
 
-local function gathering(extra)
+-- money and bags stand for values a query put into the tree.
+local function gathering(extra, money, bags)
     local materials = {
         node("Text", "root/c3/c1", { content = "Materials", size = 16, color = "gold" }, "heading"),
-        node("ItemTracker", "root/c3/c2", { itemId = 3858, goal = 50 }, "ore"),
+        node("ProgressBar", "root/c3/c2", { label = "Mithril Ore", value = 12, maximum = 50, icon = 135232 }, "ore"),
     }
     if extra then materials[#materials + 1] = extra end
     return node("Panel", "root", {
@@ -19,8 +20,8 @@ local function gathering(extra)
         width = 320,
         children = {
             node("Row", "root/c1", { children = {
-                node("GoldBalance", "root/c1/c1", { label = "Gold" }, "gold"),
-                node("BagCapacity", "root/c1/c2", { label = "Bags" }, "bags"),
+                node("Text", "root/c1/c1", { content = "Gold: " .. (money or "123g 45s 67c") }, "gold"),
+                node("ProgressBar", "root/c1/c2", { label = "Bags", value = bags or 40, maximum = 80 }, "bags"),
             } }, "overview"),
             node("Column", "root/c3", { children = materials }, "materials"),
             node("Checklist", "root/c4", { title = "Tonight", items = { "Visit trainer", "Check mail" } }, "goals"),
@@ -53,11 +54,12 @@ T.test("nothing is drawn until a frame runs, then the whole tree appears", funct
     T.eq(toolkit.roots[1].props.title, "Gathering dashboard")
     T.eq(toolkit.roots[1].width, 320)
     T.ok(toolkit.roots[1].height > 100)
-    T.eq(toolkit.widgets["root/c1/c1#value"].props.text, "123g 45s 67c")
+    T.eq(toolkit.widgets["root/c1/c1#text"].props.text, "Gold: 123g 45s 67c")
     T.eq(toolkit.widgets["root/c1/c2#count"].props.text, "40 / 80")
     T.eq(toolkit.widgets["root/c1/c2#bar"].props.value, 40)
     T.eq(toolkit.widgets["root/c3/c2#label"].props.text, "Mithril Ore")
     T.eq(toolkit.widgets["root/c3/c2#count"].props.text, "12 / 50")
+    T.eq(toolkit.widgets["root/c3/c2#icon"].props.texture, 135232)
     T.eq(toolkit.widgets["root/c4#item:2"].props.checked, false)
 end)
 
@@ -65,11 +67,12 @@ T.test("row children sit side by side, columns stack downward", function()
     local view, toolkit = setup()
     view:setTree(gathering(), true)
     toolkit:frame()
-    local gold, bags = toolkit.widgets["root/c1/c1#label"], toolkit.widgets["root/c1/c2#label"]
+    local gold, bags = toolkit.widgets["root/c1/c1#text"], toolkit.widgets["root/c1/c2#label"]
     T.eq(gold.y, bags.y)
     T.ok(bags.x > gold.x + 100, "second cell starts to the right")
-    local heading, ore = toolkit.widgets["root/c3/c1#text"], toolkit.widgets["root/c3/c2#label"]
+    local heading, ore = toolkit.widgets["root/c3/c1#text"], toolkit.widgets["root/c3/c2#icon"]
     T.eq(heading.x, ore.x)
+    T.ok(toolkit.widgets["root/c3/c2#label"].x > ore.x + ore.w, "the label sits right of the icon")
     T.ok(ore.y >= heading.y + heading.h, "ore is below the heading")
     T.ok(heading.y > gold.y, "second panel child is below the first")
     for _, key in ipairs(toolkit:keys()) do
@@ -106,15 +109,15 @@ T.test("a node arriving later keeps every existing widget (no recreate, no move)
     local before, created = {}, toolkit.created
     for key, widget in pairs(toolkit.widgets) do before[key] = widget end
     toolkit:clearLog()
-    view:setTree(gathering(node("ItemTracker", "root/c3/c3", { itemId = 7912, goal = 20 }, "stone")), false)
+    view:setTree(gathering(node("ProgressBar", "root/c3/c3", { label = "Solid Stone", value = 3, maximum = 20 }, "stone")), false)
     toolkit:frame()
     T.eq(toolkit.released, 0)
     T.eq(toolkit.created, created + 3)
     for key, widget in pairs(before) do
         T.ok(toolkit.widgets[key] == widget, key .. " is the same widget object")
     end
-    T.eq(toolkit.widgets["root/c3/c3#label"].props.text, "Item 7912")
-    T.eq(toolkit.widgets["root/c3/c3#count"].props.text, "--")
+    T.eq(toolkit.widgets["root/c3/c3#label"].props.text, "Solid Stone")
+    T.eq(toolkit.widgets["root/c3/c3#count"].props.text, "3 / 20")
     -- widgets above the insertion point were not touched at all
     for i = 1, #toolkit.log do
         local key = toolkit.log[i].key
@@ -122,44 +125,50 @@ T.test("a node arriving later keeps every existing widget (no recreate, no move)
     end
 end)
 
-T.test("removed nodes release their widgets and subscriptions", function()
-    local view, toolkit, data = setup()
+T.test("removed nodes release their widgets", function()
+    local view, toolkit = setup()
     view:setTree(gathering(), true)
     toolkit:frame()
-    T.eq(data.active, 3)
     view:setTree(node("Panel", "root", { title = "Empty", children = {} }, "root"), true)
     toolkit:frame()
     T.eq(toolkit:count(), 0)
-    T.eq(data.active, 0)
     T.eq(toolkit.roots[1].props.title, "Empty")
 end)
 
-T.test("game values update in place when the data source changes", function()
-    local view, toolkit, data = setup()
+T.test("new values from a query update the same widgets in place", function()
+    local view, toolkit = setup()
     view:setTree(gathering(), true)
     toolkit:frame()
     local bar = toolkit.widgets["root/c1/c2#bar"]
     toolkit:clearLog()
-    data:set("bags", nil, { used = 78, total = 80 })
-    data:set("money", nil, 99)
+    view:setTree(gathering(nil, "99c", 78), true)
     T.eq(#toolkit.queue, 1)
     toolkit:frame()
     T.ok(toolkit.widgets["root/c1/c2#bar"] == bar)
     T.eq(bar.props.value, 78)
     T.eq(toolkit.widgets["root/c1/c2#count"].props.text, "78 / 80")
-    T.eq(toolkit.widgets["root/c1/c1#value"].props.text, "99c")
+    T.eq(toolkit.widgets["root/c1/c1#text"].props.text, "Gold: 99c")
     T.eq(toolkit:ops("create"), 0)
     T.eq(toolkit:ops("release"), 0)
 end)
 
-T.test("unknown game values show as unknown, never as zero", function()
-    local view, toolkit = setup({})
-    view:setTree(gathering(), true)
+T.test("an icon comes and goes with its prop", function()
+    local view, toolkit = setup()
+    local function tree(icon)
+        return node("Panel", "root", { title = "I", children = {
+            node("Text", "root/c1", { content = "Mining", icon = icon }, "t"),
+        } }, "root")
+    end
+    view:setTree(tree(136248), true)
     toolkit:frame()
-    T.eq(toolkit.widgets["root/c1/c1#value"].props.text, "--")
-    T.eq(toolkit.widgets["root/c1/c2#count"].props.text, "--")
-    T.eq(toolkit.widgets["root/c1/c2#bar"].props.value, 0)
-    T.eq(toolkit.widgets["root/c3/c2#label"].props.text, "Item 3858")
+    local icon, text = toolkit.widgets["root/c1#icon"], toolkit.widgets["root/c1#text"]
+    T.eq(icon.props.texture, 136248)
+    T.eq(icon.w, icon.h)
+    T.ok(text.x > icon.x + icon.w)
+    view:setTree(tree(nil), true)
+    toolkit:frame()
+    T.eq(toolkit.widgets["root/c1#icon"], nil)
+    T.eq(toolkit.widgets["root/c1#text"].x, icon.x)
 end)
 
 T.test("checklist ticks are stored by statement name and survive a new view", function()
@@ -202,12 +211,12 @@ end)
 T.test("a statement used twice gets two independent widget sets", function()
     local view, toolkit = setup()
     view:setTree(node("Panel", "root", { title = "Twice", children = {
-        node("GoldBalance", "root/c1", {}, "gold"),
-        node("GoldBalance", "root/c2", {}, "gold"),
+        node("ProgressBar", "root/c1", { label = "Gold", value = 1, maximum = 2 }, "gold"),
+        node("ProgressBar", "root/c2", { label = "Gold", value = 1, maximum = 2 }, "gold"),
     } }, "root"), true)
     toolkit:frame()
-    T.ok(toolkit.widgets["root/c1#value"] ~= toolkit.widgets["root/c2#value"])
-    T.ok(toolkit.widgets["root/c2#value"].y > toolkit.widgets["root/c1#value"].y)
+    T.ok(toolkit.widgets["root/c1#bar"] ~= toolkit.widgets["root/c2#bar"])
+    T.ok(toolkit.widgets["root/c2#bar"].y > toolkit.widgets["root/c1#bar"].y)
     T.eq(toolkit.widgets["root/c1#label"].props.text, "Gold")
 end)
 
@@ -215,10 +224,10 @@ T.test("a changed component type at the same path replaces the widgets", functio
     local view, toolkit = setup()
     view:setTree(node("Panel", "root", { title = "A", children = { node("Text", "root/c1", { content = "hi" }) } }), false)
     toolkit:frame()
-    view:setTree(node("Panel", "root", { title = "A", children = { node("GoldBalance", "root/c1", {}) } }), false)
+    view:setTree(node("Panel", "root", { title = "A", children = { node("ProgressBar", "root/c1", { label = "x", value = 1, maximum = 2 }) } }), false)
     toolkit:frame()
     T.eq(toolkit.widgets["root/c1#text"], nil)
-    T.ok(toolkit.widgets["root/c1#value"] ~= nil)
+    T.ok(toolkit.widgets["root/c1#bar"] ~= nil)
     T.eq(toolkit.released, 1)
 end)
 

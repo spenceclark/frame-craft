@@ -127,41 +127,54 @@ uv run pytest tests/python/conformance
 | Tools, MCP, conversation actions, form input, reactive re-evaluation | Not supported |
 | Limits (source bytes, statements, nodes, depth, evaluation steps) | FrameCraft extension, error `limit-exceeded` |
 
-In the FrameCraft panels themselves, the only interactive piece is the checklist, which keeps its
-ticks in component-local state. It does not pretend to implement OpenUI actions.
+In the FrameCraft panels themselves, the interactive pieces are the checklist and tabs, which keep
+their ticks and choice in component-local state, and the slider, which writes its state variable
+through `session:setState` so every expression reading it updates. Nothing implements OpenUI actions.
 
 ## Components
 
-Library `framecraft` version 1.0.0, root `Panel`.
+Library `framecraft` version 2.3.0, root `Panel`.
 
 | Component | Signature | Notes |
 |---|---|---|
 | Panel | `Panel(title, children, width?)` | Root window. Movable and lockable in game. |
-| Column | `Column(children, gap?)` | |
+| Column | `Column(children, gap?)` | Up to 60 children, so it suits a list built with `@Each`. |
 | Row | `Row(children, gap?)` | |
-| Text | `Text(content, size?, color?)` | Colour by name or hex. |
-| ProgressBar | `ProgressBar(label, value, maximum, color?)` | |
+| Text | `Text(content, size?, color?, icon?)` | Colour by name or hex. `icon` is a game icon id from a query row. |
+| ProgressBar | `ProgressBar(label, value, maximum, color?, icon?)` | |
+| Timer | `Timer(label, timer, color?, icon?)` | `timer` is a key from a query row (`cooldowns` rows). The game runs the bar and its time text from its own duration object, so it keeps counting in combat. |
+| UnitBar | `UnitBar(label, unit, kind?, color?, icon?)` | Health or power of `player`, `target`, `pet`, `focus`, `party1`-`4`, `raid1`-`40` or a `group` row's `unit`. The game's values go straight to the bar, so it stays right in combat. |
+| Grid | `Grid(children, columns?, gap?)` | Rows of 1 to 4 equal cells (default 2); up to 40 children. |
+| Tabs | `Tabs(tabs, children)` | Two to five named pages; only the chosen page is drawn. The choice is saved, and hidden pages keep their checklist ticks. |
+| Icon | `Icon(icon?, size?, label?)` | A game icon id from a query row, 12 to 64 px, with an optional caption; a question mark while the id is missing. |
+| CharacterPortrait | `CharacterPortrait(unit?, size?)` | The client draws the unit's portrait (`SetPortraitTexture`), refreshed every 2 s; the preview shows a placeholder. |
 | Checklist | `Checklist(title, items)` | Ticks are saved by the addon (account-wide SavedVariables). |
-| GoldBalance | `GoldBalance(label?)` | Current character. |
-| BagCapacity | `BagCapacity(label?)` | Used and total slots. |
-| ItemTracker | `ItemTracker(itemId, goal)` | Owned count against a goal. |
+| Slider | `Slider(label, $state, min, max, step?)` | Writes a state variable declared as `$goal = 50`; other components read `$goal`. The value is handed over when the mouse button comes up and saved with the panel. |
+
+Live game data comes from 22 read-only queries (`library/library-spec.json`, `tools`):
+`player`, `money`, `bags`, `items`, `professions`, `skills`, `reputations`, `quests`, `durability`, `equipment`, `currencies`, `auras`, `cooldowns`, `group`, `lockouts`, `location`, `time`, `stats`, `pvp`, `friends`, `pet` and `mail`. A program reads
+one with `name = Query("tool", {args}, {defaults})`, then uses its fields in expressions, `@Each`
+and the custom functions `@Money`, `@Duration` and `@Percent`. The game re-runs a query when its
+events fire; Studio answers the same queries from a labelled mock character.
 
 ```text
 root = Panel("Gathering dashboard", [overview, materials, goals], 320)
-overview = Row([gold, bags])
-gold = GoldBalance("Gold")
-bags = BagCapacity("Bags")
-materials = Column([heading, ore, stone])
+overview = Row([gold, bagSpace])
+gold = Text("Gold: " + @Money(money.copper), 12, "gold")
+bagSpace = ProgressBar("Bags", bags.used, bags.total)
+materials = Column([heading, tracked])
 heading = Text("Materials", 16)
-ore = ItemTracker(3858, 50)
-stone = ItemTracker(7912, 20)
+tracked = Column(@Each(items.rows, "i", ProgressBar(i.name, i.count, 50, i.count >= 50 ? "green" : "blue", i.icon)))
 goals = Checklist("Tonight", ["Visit trainer", "Gather materials", "Check mail"])
+money = Query("money", {}, {copper: 0})
+bags = Query("bags", {}, {used: 0, free: 0, total: 1, rows: []})
+items = Query("items", {itemIds: [3858, 7912]}, {rows: []})
 ```
 
 There are no secure buttons, macros, scripts, frame paths or free-form API names in the library, and
 there is no way for a program to reach one. The preview uses mock character data and says so on
-screen. The spec's P1 components (profession, reputation, portrait, power bar, cooldown icon, icon,
-grid, tabs, slider) are not built.
+screen. Professions, reputation, power and cooldowns are queries now, and the spec's P1 layout and control
+components (portrait, icon, grid, tabs, slider) are built in library 2.3.0.
 
 ## Run Studio
 
@@ -184,6 +197,30 @@ Then open http://127.0.0.1:8765/.
 
 The key stays in the Python process. It is never sent to the page, put in a URL, logged or written
 into deployed data. The service listens on loopback only and checks Host, Origin and a CSRF token.
+
+## Game names
+
+Generation knows the game's exact item and spell names when the data directory holds
+`gamedata.json.gz`. Before each generation the service finds the items and spells a request
+mentions ("heavy mage weave bandages" finds Heavy Mageweave Bandage, item 8545) and sends them to
+the model as a `<game_names>` data block, so panels ask for items by their real names instead of
+guessed ids. Without the file, generation works as before.
+
+The file is built from your own client, so ids and spellings match the build the panels run on.
+It is not checked in. To build it (Windows, .NET 10 runtime), with
+[TACTSharp](https://github.com/wowdev/TACTSharp) `TACTTool` and
+[DBC2CSV](https://github.com/Marlamin/DBC2CSV):
+
+```powershell
+# list.txt holds:  1572924;ItemSparse.db2  and  1990283;SpellName.db2  (FileDataID;name)
+TACTTool.exe -p wowf -r eu -d "D:\Blizzard\World of Warcraft" -m list -i list.txt -o db2
+DBC2CSV.exe db2\ItemSparse.db2 db2\SpellName.db2 "D:\Blizzard\World of Warcraft\_forever_\Cache\ADB\enUS\DBCache.bin"
+uv run python -m framecraft.cli gamedata db2 --build "wowf 1.60.1.71542"
+```
+
+`-p` is the client's product (`wowf` is the Forever client; `wow_classic_era` and so on for the
+others). Passing `DBCache.bin` applies the client's hotfixes. Rows the client keeps but players
+never see (`Deprecated ...`, `Test ...`) are dropped. Restart Studio after building it.
 
 ## Install the addon
 
