@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install (Python 3.14 from .python-version, locked)
+        run: uv sync --locked
+      - name: Generated registry is current
+        run: uv run python scripts/build_registry.py --check
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Pyright (strict)
+        run: uv run pyright
+      - name: Tests (Python, plus Lua suites on Lua 5.1, 5.3 and 5.4)
+        run: uv run pytest

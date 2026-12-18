@@ -1,0 +1,6 @@
+root = Panel("Raid night", [prep, progress, reminders], 300)
+prep = Checklist("Before the pull", ["Repair gear", "Restock potions", "Clear bag space", "Set hearthstone"])
+progress = ProgressBar("Bosses down", 2, 7, "green")
+reminders = Column([reminderTitle, reminderText], 4)
+reminderTitle = Text("Reminder", 14, "gold")
+reminderText = Text("Ticks are saved by the addon and survive a reload.", 11)

@@ -1,0 +1,11 @@
+# Load order, one file name per line. Owner: WoW addon workstream (docs/contracts.md section 9).
+# Native half of the addon; loaded after lua/openui, Library.lua and lua/framecraft.
+# Generated.lua must stay before Main.lua. A new file here needs a full client restart.
+bootstrap.lua
+persistence.lua
+native_toolkit.lua
+bindings.lua
+diagnostic.lua
+probe.lua
+Generated.lua
+Main.lua

@@ -1,0 +1,343 @@
+{
+  "id": "framecraft",
+  "version": "1.0.0",
+  "root": "Panel",
+  "schema": {
+    "properties": {
+      "Panel": {
+        "$ref": "#/$defs/Panel"
+      },
+      "Column": {
+        "$ref": "#/$defs/Column"
+      },
+      "Row": {
+        "$ref": "#/$defs/Row"
+      },
+      "Text": {
+        "$ref": "#/$defs/Text"
+      },
+      "ProgressBar": {
+        "$ref": "#/$defs/ProgressBar"
+      },
+      "Checklist": {
+        "$ref": "#/$defs/Checklist"
+      },
+      "GoldBalance": {
+        "$ref": "#/$defs/GoldBalance"
+      },
+      "BagCapacity": {
+        "$ref": "#/$defs/BagCapacity"
+      },
+      "ItemTracker": {
+        "$ref": "#/$defs/ItemTracker"
+      }
+    },
+    "$defs": {
+      "Panel": {
+        "type": "object",
+        "description": "The movable window that holds everything. Exactly one per program, as the root statement. Children stack top to bottom. width is in UI units, 160 to 600, default 280.",
+        "x-category": "layout",
+        "x-example": "root = Panel(\"Gathering\", [overview, goals], 320)",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "children": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          },
+          "width": {
+            "type": "number",
+            "minimum": 160,
+            "maximum": 600
+          }
+        },
+        "required": [
+          "title",
+          "children"
+        ]
+      },
+      "Column": {
+        "type": "object",
+        "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6.",
+        "x-category": "layout",
+        "x-example": "materials = Column([heading, ore, stone])",
+        "properties": {
+          "children": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          },
+          "gap": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 32
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "Row": {
+        "type": "object",
+        "description": "Places children side by side with equal widths. Use for two to four short items. gap is the space between them, 0 to 32, default 8.",
+        "x-category": "layout",
+        "x-example": "overview = Row([gold, bags])",
+        "properties": {
+          "children": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          },
+          "gap": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 32
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "Text": {
+        "type": "object",
+        "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100.",
+        "x-category": "display",
+        "x-example": "heading = Text(\"Materials\", 16, \"gold\")",
+        "properties": {
+          "content": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "size": {
+            "type": "number",
+            "minimum": 8,
+            "maximum": 32
+          },
+          "color": {
+            "type": "string",
+            "format": "color",
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "ProgressBar": {
+        "type": "object",
+        "description": "A labelled bar for a fixed amount you state yourself, shown as value / maximum. maximum must be above 0. For live game values use BagCapacity or ItemTracker instead. color as for Text.",
+        "x-category": "display",
+        "x-example": "weekly = ProgressBar(\"Weekly quests\", 3, 8, \"green\")",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "value": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "maximum": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "color": {
+            "type": "string",
+            "format": "color",
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "maximum"
+        ]
+      },
+      "Checklist": {
+        "type": "object",
+        "description": "A titled list of tick boxes the player checks off in game. Ticks are saved on the player's machine. One to twenty short items.",
+        "x-category": "interactive",
+        "x-example": "goals = Checklist(\"Tonight\", [\"Visit trainer\", \"Gather materials\", \"Check mail\"])",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ]
+      },
+      "GoldBalance": {
+        "type": "object",
+        "description": "The current character's money as gold, silver and copper; updates live. label defaults to Gold.",
+        "x-category": "game",
+        "x-example": "gold = GoldBalance(\"Gold\")",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": []
+      },
+      "BagCapacity": {
+        "type": "object",
+        "description": "A bar of occupied bag slots out of total bag slots; updates live. label defaults to Bags.",
+        "x-category": "game",
+        "x-example": "bags = BagCapacity(\"Bags\")",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": []
+      },
+      "ItemTracker": {
+        "type": "object",
+        "description": "A bar of how many of one item the character carries against a goal; updates live and shows the item's name. itemId is the numeric game item id; only use ids the user gave or that you are sure of. goal is the target count, 1 to 100000.",
+        "x-category": "game",
+        "x-example": "ore = ItemTracker(3858, 50)",
+        "properties": {
+          "itemId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999999
+          },
+          "goal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "itemId",
+          "goal"
+        ]
+      },
+      "Child": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Column"
+          },
+          {
+            "$ref": "#/$defs/Row"
+          },
+          {
+            "$ref": "#/$defs/Text"
+          },
+          {
+            "$ref": "#/$defs/ProgressBar"
+          },
+          {
+            "$ref": "#/$defs/Checklist"
+          },
+          {
+            "$ref": "#/$defs/GoldBalance"
+          },
+          {
+            "$ref": "#/$defs/BagCapacity"
+          },
+          {
+            "$ref": "#/$defs/ItemTracker"
+          }
+        ]
+      }
+    },
+    "functions": {},
+    "actions": {}
+  },
+  "components": {
+    "Panel": {
+      "signature": "Panel(title: string, children: any[], width?: number)",
+      "description": "The movable window that holds everything. Exactly one per program, as the root statement. Children stack top to bottom. width is in UI units, 160 to 600, default 280."
+    },
+    "Column": {
+      "signature": "Column(children: any[], gap?: number)",
+      "description": "Stacks children top to bottom. gap is the space between them, 0 to 32, default 6."
+    },
+    "Row": {
+      "signature": "Row(children: any[], gap?: number)",
+      "description": "Places children side by side with equal widths. Use for two to four short items. gap is the space between them, 0 to 32, default 8."
+    },
+    "Text": {
+      "signature": "Text(content: string, size?: number, color?: string)",
+      "description": "A line or paragraph of text; long text wraps. size is the font size, 8 to 32, default 12; use 14 to 16 for headings. color is a name (white, gray, gold, yellow, orange, red, green, blue, purple) or hex such as #ffd100."
+    },
+    "ProgressBar": {
+      "signature": "ProgressBar(label: string, value: number, maximum: number, color?: string)",
+      "description": "A labelled bar for a fixed amount you state yourself, shown as value / maximum. maximum must be above 0. For live game values use BagCapacity or ItemTracker instead. color as for Text."
+    },
+    "Checklist": {
+      "signature": "Checklist(title: string, items: string[])",
+      "description": "A titled list of tick boxes the player checks off in game. Ticks are saved on the player's machine. One to twenty short items."
+    },
+    "GoldBalance": {
+      "signature": "GoldBalance(label?: string)",
+      "description": "The current character's money as gold, silver and copper; updates live. label defaults to Gold."
+    },
+    "BagCapacity": {
+      "signature": "BagCapacity(label?: string)",
+      "description": "A bar of occupied bag slots out of total bag slots; updates live. label defaults to Bags."
+    },
+    "ItemTracker": {
+      "signature": "ItemTracker(itemId: number, goal: number)",
+      "description": "A bar of how many of one item the character carries against a goal; updates live and shows the item's name. itemId is the numeric game item id; only use ids the user gave or that you are sure of. goal is the target count, 1 to 100000."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Layout",
+      "components": [
+        "Panel",
+        "Column",
+        "Row"
+      ]
+    },
+    {
+      "name": "Display",
+      "components": [
+        "Text",
+        "ProgressBar"
+      ]
+    },
+    {
+      "name": "Interactive",
+      "components": [
+        "Checklist"
+      ]
+    },
+    {
+      "name": "Live game data",
+      "components": [
+        "GoldBalance",
+        "BagCapacity",
+        "ItemTracker"
+      ]
+    }
+  ],
+  "functions": {},
+  "actions": {}
+}

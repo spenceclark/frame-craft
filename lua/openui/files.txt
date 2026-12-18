@@ -1,0 +1,10 @@
+# Load order, one file name per line. Owner: see docs/contracts.md section 9.
+init.lua
+source.lua
+lexer.lua
+parser.lua
+values.lua
+eval.lua
+session.lua
+summarize.lua
+rules.lua

@@ -1,0 +1,3 @@
+# Test doubles for the renderer core. Never shipped in the addon.
+mock_toolkit.lua
+mock_data.lua

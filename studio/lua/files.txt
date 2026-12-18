@@ -1,0 +1,6 @@
+# Studio preview adapters. Load order, one file name per line (docs/contracts.md section 2).
+# Loaded after lua/openui, lua/generated/Library.lua and lua/framecraft. Never shipped in the addon.
+init.lua
+preview_toolkit.lua
+mock_data.lua
+preview_session.lua

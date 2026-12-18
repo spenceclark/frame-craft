@@ -1,0 +1,5 @@
+root = Panel("Character", [summary, money, bags, note], 260)
+summary = Text("At a glance", 16, "gold")
+money = GoldBalance("Money")
+bags = BagCapacity("Bag space")
+note = Text("Values update on their own while you play.", 11, "gray")

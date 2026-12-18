@@ -1,0 +1,5 @@
+wasmoon 1.16.0 (MIT, https://github.com/ceifa/wasmoon)
+PUC-Rio Lua 5.4 compiled to WebAssembly.
+Copied unmodified from the npm package by studio/scripts/vendor-vm.mjs:
+  dist/index.js  -> index.js   (UMD bundle, defines globalThis.wasmoon)
+  dist/glue.wasm -> glue.wasm

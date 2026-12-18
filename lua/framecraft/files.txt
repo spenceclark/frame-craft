@@ -1,0 +1,7 @@
+# Load order, one file name per line. Owner: foundation (docs/contracts.md section 9).
+init.lua
+colors.lua
+theme.lua
+view.lua
+components.lua
+renderer.lua

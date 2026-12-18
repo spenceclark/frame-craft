@@ -1,0 +1,9 @@
+{
+  "include": ["src", "tests", "scripts"],
+  "exclude": ["**/__pycache__", ".venv", "vendor", "dist", "studio"],
+  "pythonVersion": "3.14",
+  "typeCheckingMode": "strict",
+  "venvPath": ".",
+  "venv": ".venv",
+  "reportMissingTypeStubs": "warning"
+}

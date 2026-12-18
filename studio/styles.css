@@ -1,0 +1,745 @@
+/* FrameCraft Studio. Two parts: the Studio chrome, and the preview window (.fc-*) that the
+   Lua renderer draws into. The preview only styles what a widget looks like; where widgets go
+   and which ones exist is decided in Lua. */
+
+:root {
+    color-scheme: dark;
+    --bg: #14161b;
+    --panel: #1c1f26;
+    --panel-2: #232731;
+    --line: #313644;
+    --text: #e6e8ee;
+    --muted: #9aa1b2;
+    --gold: #ffd100;
+    --gold-dim: #c9a227;
+    --good: #46c46a;
+    --warn: #f0a030;
+    --bad: #f0605a;
+    --info: #5aa2ff;
+    --radius: 8px;
+    --ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono-font: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+    /* The game's UI font is Friz Quadrata; these installed serifs are the closest stand-ins. */
+    --fc-font: "Friz Quadrata Std", "Friz Quadrata TT", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 var(--ui-font);
+}
+
+[hidden] {
+    display: none !important;
+}
+
+code {
+    font-family: var(--mono-font);
+    font-size: 0.92em;
+    background: var(--panel-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+}
+
+/* -- top bar -------------------------------------------------------------------------------- */
+
+.topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #1d2029, #171a20);
+}
+
+.brand h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: 0.2px;
+    color: var(--gold);
+    font-family: var(--fc-font);
+}
+
+.brand p {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.chip,
+.badge,
+.tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.chip.good {
+    color: var(--good);
+    border-color: color-mix(in srgb, var(--good) 45%, transparent);
+}
+
+.chip.warn {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+.chip.bad {
+    color: var(--bad);
+    border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+}
+
+.chip.info {
+    color: var(--info);
+    border-color: color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+.chip.live::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chip.live::before {
+        animation: none;
+    }
+}
+
+.badge.mock,
+.chip.mock {
+    color: #1a1400;
+    background: var(--warn);
+    border-color: var(--warn);
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+.tag {
+    font-weight: 400;
+    font-size: 11px;
+    vertical-align: middle;
+    margin-left: 6px;
+}
+
+/* -- layout --------------------------------------------------------------------------------- */
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 380px) minmax(380px, 1fr) minmax(300px, 420px);
+    gap: 16px;
+    padding: 16px 20px;
+    align-items: start;
+}
+
+@media (max-width: 1180px) {
+    .layout {
+        grid-template-columns: minmax(280px, 380px) minmax(360px, 1fr);
+    }
+
+    .layout > .column:last-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 760px) {
+    .layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.column {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+.card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px;
+    min-width: 0;
+}
+
+.card h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.2px;
+}
+
+.card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.card-head h2 {
+    margin: 0;
+    margin-right: auto;
+}
+
+.note {
+    margin: 6px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.banner {
+    margin: 12px 20px 0;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent);
+    background: color-mix(in srgb, var(--bad) 12%, var(--panel));
+    white-space: pre-wrap;
+}
+
+.banner.info {
+    border-color: color-mix(in srgb, var(--info) 50%, transparent);
+    background: color-mix(in srgb, var(--info) 10%, var(--panel));
+}
+
+/* -- forms ---------------------------------------------------------------------------------- */
+
+textarea,
+input[type="text"],
+input[type="number"],
+select {
+    width: 100%;
+    background: #12141a;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 9px;
+    font: inherit;
+}
+
+textarea {
+    resize: vertical;
+    min-height: 84px;
+}
+
+textarea:focus-visible,
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+.source:focus-visible,
+.fc-check:focus-visible {
+    outline: 2px solid var(--gold-dim);
+    outline-offset: 1px;
+}
+
+.field {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.inline {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 8px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.inline input {
+    margin-top: 2px;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 4px;
+}
+
+.actions input[type="text"] {
+    flex: 1 1 180px;
+    width: auto;
+}
+
+button {
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    border-color: #4a5165;
+    background: #2a2f3b;
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+button.primary {
+    background: linear-gradient(180deg, #8a6a12, #6b5010);
+    border-color: var(--gold-dim);
+    color: #fff6cf;
+    font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #a07c18, #7b5d13);
+    border-color: var(--gold);
+}
+
+button.small {
+    padding: 2px 8px;
+    font-size: 12px;
+}
+
+button.danger {
+    border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+    color: var(--bad);
+}
+
+/* -- lists ---------------------------------------------------------------------------------- */
+
+.rows {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+}
+
+.rows > li {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 10px;
+    min-width: 0;
+}
+
+.rows > li.empty {
+    background: none;
+    border-style: dashed;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.row-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.row-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.row-current {
+    border-color: var(--gold-dim) !important;
+}
+
+.status-draft {
+    color: var(--muted);
+}
+
+.status-deployed {
+    color: var(--good);
+    border-color: color-mix(in srgb, var(--good) 45%, transparent);
+}
+
+.status-modified {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+.problem {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent);
+    background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+    font-size: 12.5px;
+}
+
+.problem.warn {
+    border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+    background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+}
+
+.problem ul,
+.result ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.result {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--good) 50%, transparent);
+    background: color-mix(in srgb, var(--good) 9%, var(--panel));
+    font-size: 12.5px;
+}
+
+.result strong {
+    color: var(--good);
+    font-size: 14px;
+}
+
+.result.empty {
+    border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+    background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+}
+
+.result.empty strong {
+    color: var(--warn);
+}
+
+.target {
+    font-size: 12.5px;
+}
+
+.path {
+    font-family: var(--mono-font);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+/* -- preview card --------------------------------------------------------------------------- */
+
+.stage {
+    position: relative;
+    height: 460px;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    /* Something to see through the translucent window: a soft, game-world-like backdrop. */
+    background:
+        radial-gradient(120% 80% at 80% 0%, rgba(120, 170, 220, 0.55), transparent 60%),
+        radial-gradient(90% 70% at 10% 100%, rgba(60, 110, 60, 0.75), transparent 65%),
+        radial-gradient(70% 60% at 70% 90%, rgba(130, 100, 60, 0.6), transparent 70%),
+        linear-gradient(180deg, #33465c, #2a3a2c 70%, #1f2a1f);
+}
+
+.timings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    margin: 10px 0 0;
+}
+
+.timings > div {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 10px;
+}
+
+.timings dt {
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.timings dd {
+    margin: 0;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.mock-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 8px;
+}
+
+.mock-controls label {
+    display: grid;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.mock-pair {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 6px;
+}
+
+.source {
+    margin: 0;
+    height: 300px;
+    overflow: auto;
+    background: #101217;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px;
+    font: 12.5px/1.5 var(--mono-font);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+}
+
+.source:empty::before {
+    content: "The OpenUI Lang source appears here as it arrives.";
+    color: var(--muted);
+    font-family: var(--ui-font);
+}
+
+.diag {
+    display: grid;
+    gap: 2px;
+    font-size: 12.5px;
+}
+
+.diag-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
+}
+
+.diag-code {
+    font-family: var(--mono-font);
+    font-size: 12px;
+}
+
+.diag-where,
+.diag-hint {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.sev-error {
+    color: var(--bad);
+}
+
+.sev-warning {
+    color: var(--warn);
+}
+
+.sev-info {
+    color: var(--info);
+}
+
+.foot {
+    padding: 4px 20px 20px;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+/* -- the preview window: what the Lua toolkit's widgets look like ------------------------------ */
+
+.fc-window {
+    position: absolute;
+    border: 1px solid #8a7335;
+    border-radius: 5px;
+    background: rgb(13, 13, 18); /* opaque, as in the game (native_toolkit THEME.background) */
+    box-shadow:
+        0 0 0 1px rgba(0, 0, 0, 0.85),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+        0 10px 28px rgba(0, 0, 0, 0.55);
+    color: #ebebeb;
+    user-select: none;
+}
+
+.fc-titlebar {
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 10px;
+    border-bottom: 1px solid rgba(138, 115, 53, 0.75);
+    border-radius: 4px 4px 0 0;
+    background: linear-gradient(180deg, rgba(70, 56, 20, 0.95), rgba(30, 24, 10, 0.95));
+    cursor: move;
+    touch-action: none;
+}
+
+.fc-title {
+    font: 600 13px/1 var(--fc-font);
+    color: var(--gold);
+    text-shadow: 1px 1px 0 #000;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fc-content {
+    position: relative;
+    overflow: hidden;
+}
+
+.fc-w {
+    position: absolute;
+    overflow: hidden;
+}
+
+.fc-text {
+    font-family: var(--fc-font);
+    line-height: 1.25;
+    white-space: pre;
+    text-overflow: ellipsis;
+    color: #ebebeb;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+}
+
+.fc-text.fc-wrap {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+/* Hidden element used to measure text with exactly the rules above. */
+.fc-ruler {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+    overflow: visible;
+}
+
+.fc-bar {
+    background: rgba(0, 0, 0, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 2px;
+}
+
+.fc-bar-fill {
+    height: 100%;
+    background-color: #408cff;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.28));
+    transition: width 0.25s ease-out;
+}
+
+.fc-bar-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 10px/1 var(--fc-font);
+    color: #fff;
+    text-shadow: 1px 1px 0 #000;
+}
+
+.fc-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 2px;
+}
+
+.fc-check-box {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    border: 1px solid #a08a4a;
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.7);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    display: grid;
+    place-items: center;
+}
+
+.fc-checked .fc-check-box::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    margin-top: -2px;
+    border: solid var(--gold);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.fc-check-label {
+    font: 12px/1.25 var(--fc-font);
+    color: #ebebeb;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fc-checked .fc-check-label {
+    color: #b9b9b9;
+}
+
+.fc-icon {
+    display: grid;
+    place-items: center;
+    border: 1px solid #6b6b6b;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #9a9a9a;
+    font-family: var(--fc-font);
+}
+
+.fc-interactive {
+    cursor: pointer;
+}
+
+.fc-check.fc-interactive:hover .fc-check-box {
+    border-color: var(--gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fc-bar-fill {
+        transition: none;
+    }
+}

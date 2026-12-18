@@ -1,0 +1,22 @@
+{
+  "name": "framecraft-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FrameCraft Studio browser host. No build step: static ES modules plus a vendored Lua VM.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node dev/mock-server.mjs",
+    "test": "node --test test/",
+    "typecheck": "tsc -p tsconfig.json",
+    "sync-lua": "node scripts/sync-lua.mjs",
+    "vendor": "node scripts/vendor-vm.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "wasmoon": "1.16.0"
+  }
+}
