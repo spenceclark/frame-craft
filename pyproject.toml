@@ -40,7 +40,7 @@ packages = ["src/framecraft"]
 target-version = "py314"
 line-length = 100
 src = ["src", "tests", "scripts"]
-extend-exclude = ["README.md", "vendor", "dist", "studio"]
+extend-exclude = ["README.md", "vendor", "dist", "studio", "docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]

@@ -18,13 +18,18 @@ at 3.61 s.*
 Hackathon entry for Burn the Chat, renderer track. The full specification this was built from is in
 [docs/spec.md](docs/spec.md).
 
+**Demo video:** [docs/video/framecraft-demo.mp4](docs/video/framecraft-demo.mp4) (69 s): a real
+model stream in Studio, then the panels in the game. A shorter cut for players is
+[docs/video/framecraft-for-players.mp4](docs/video/framecraft-for-players.mp4) (42 s). Credits and
+how they were made: [docs/video/CREDITS.md](docs/video/CREDITS.md).
+
 ## What is in the box
 
 | Part | Where | What it is |
 |---|---|---|
-| OpenUI Lang runtime | [lua/openui](lua/openui) | Pure Lua tokenizer, parser, streaming session, library validation and evaluator. No UI, no game globals, no I/O. Runs on Lua 5.1, 5.3 and 5.4. |
+| OpenUI Lang runtime | [lua/openui](lua/openui) | Pure Lua tokenizer, parser, streaming session, library validation and evaluator, plus `OpenUI.mount`, which runs actions, a host's tools and form state (level 2). No UI, no game globals, no I/O. Runs on Lua 5.1, 5.3 and 5.4. |
 | Renderer core | [lua/framecraft](lua/framecraft) | Reconciles the result tree into widgets by stable instance path, does layout, and defines the components. Talks to a small toolkit interface, so it is not tied to WoW. |
-| WoW addon | [addon/FrameCraft](addon/FrameCraft) | The toolkit implemented with native frames, game data bindings (gold, bags, items), saved positions and checklist ticks. |
+| WoW addon | [addon/FrameCraft](addon/FrameCraft) | The toolkit implemented with native frames, 22 read-only game data queries (gold, bags, items, professions, auras, cooldowns, group and more), saved positions, checklist ticks and slider values. |
 | Studio | [src/framecraft](src/framecraft), [studio](studio) | A local FastAPI and LangChain service plus a web page. It streams model text into the same Lua renderer running in a browser Lua VM, keeps a panel library, and deploys to the addon. |
 | Component library | [library/library-spec.json](library/library-spec.json) | One OpenUI LibrarySpec. The model prompt and the Lua registry are both generated from it. |
 
@@ -63,10 +68,16 @@ for the common subset and the test suite runs it on 5.1, 5.3 and 5.4.
 
 ## Status
 
-Verified by tests and by hand on 18 Dec 2026:
+Tests, run on 19 Dec 2026:
 
-- `uv run pytest`: 1525 passed, 36 skipped (the skips are the level 2 fixture cases below).
-  `npm test` in `studio/`: 50 passed. `ruff` and `pyright` (strict) are clean.
+- `uv run pytest`: 2006 passed, none skipped, which includes every level 1 and level 2
+  conformance case on Lua 5.1, 5.3 and 5.4. `npm test` in `studio/`: 49 passed, 1 skipped (the
+  stub-parser variant of the live-data test, since the stub parser does not run queries).
+  `ruff` and `pyright` (strict) are clean. Both check the app code (`src`, `tests`, `scripts`);
+  the one-off video scripts under `docs/` are left out.
+
+Verified by hand on 18 Dec 2026:
+
 - A real provider stream (OpenRouter, `deepseek/deepseek-v4.1-flash-1214`) rendered progressively in
   the Studio preview, and the output passed the deploy validator. Generating, and refining an
   existing panel with the design assistant, both worked.
@@ -86,12 +97,26 @@ Confirmed by Spencer in the Forever client on 18 Dec 2026 (details and the full 
 - Weapon skills, spell cooldown Timers (in and out of combat) and health and mana bars, which the
   game hands over as hidden values, also work.
 
+Confirmed by Spencer in the Forever client on 19 Dec 2026, with a set of ten panels generated from
+plain-English prompts with no hand edits (details in [docs/panel-set.md](docs/panel-set.md),
+screenshots in [docs/screenshots/in-game-2026-12-19](docs/screenshots/in-game-2026-12-19)):
+
+- All ten panels pass. The screenshots show the CharacterPortrait drawing the player's own portrait
+  and the target's, Tabs, Grid, Icon, Timer and UnitBar, and a Slider whose value recolours the
+  bars that read it.
+- Dragging a slider, tabs, slider values, checklist ticks and window positions surviving `/reload`,
+  and sliders, tabs and tick boxes still working on locked windows, rest on his report ("all
+  worked"); there are no screenshots of them. The screenshots are out of combat.
+- A redeployed panel (the trimmed Daily planner) showed in game with its ticks kept.
+
 Not verified yet:
 
-- In game: sliders (dragging, and whether the value survives `/reload`), tick boxes, the
-  CharacterPortrait, and in-combat buff tracking in its restored form. Most rows of the in-game
-  checklist, including drag, lock and saved positions, are still untested.
-- No demo video or release tag yet.
+- In-combat buff tracking in its restored form (buffs the game hides in combat keep showing) has
+  not been confirmed on its own in game.
+- Many rows of the row-by-row in-game checklist in
+  [docs/forever-testing.md](docs/forever-testing.md) (rollback, `/framecraft reset`, party frames in
+  a real party, the corrupted-settings cases) have not been run yet.
+- No release tag yet.
 
 In combat the game hides many buffs from addons. FrameCraft keeps tracking them: it remembers each
 buff and counts recasts from your own casts. The one condition is that a buff must have been seen
@@ -119,7 +144,8 @@ Level 1 (parse, evaluate, report), every case on each Lua version:
 
 Level 2 (`interactions.json`, 12 cases in state and actions): **all 12 pass** on Lua 5.1, 5.3 and
 5.4, through `OpenUI.mount` (`lua/openui/interact.lua`), which runs action plans, the host's tools
-and form state. The FrameCraft renderer and addon do not use `mount` yet.
+and form state. The production FrameCraft renderer and addon do not use `OpenUI.mount` yet: they run
+their game-data queries through their own host (below) and run no OpenUI actions or mutations.
 
 It does not claim full conformance with the specification. The details,
 the deliberate choices where the spec leaves room, and the FrameCraft extensions are in
@@ -131,6 +157,19 @@ uv run pytest tests/python/conformance
 
 ### Supported and not supported
 
+The runtime can be used three ways, and what runs depends on which:
+
+- A **plain session** (`OpenUI.new`, `OpenUI.parse`) parses, validates and evaluates. It runs
+  nothing: queries and mutations read their defaults.
+- A **mounted session** (`OpenUI.mount(session, host)`) adds level 2. It runs action plans, calls the
+  host's tools for `Query` and `Mutation` statements, keeps form state and hands conversation and
+  URL events to the host.
+- **FrameCraft's host** (`lua/framecraft/renderer.lua`, used by the addon and the Studio preview) is
+  an unmounted session created with `queries = true`, whose library declares 22 read-only game-data
+  queries. The renderer runs each query against the game (or Studio's mock character), re-runs it
+  when the game events it watches fire, and hands the result back with `session:setQueryResult`, so
+  the panel redraws with live data.
+
 | Feature | Status |
 |---|---|
 | Statements, comments, strings with escapes, numbers, booleans, null, arrays, objects | Supported |
@@ -139,16 +178,24 @@ uv run pytest tests/python/conformance
 | Streaming at any byte boundary, with the same final result for any chunking | Supported |
 | Library validation: unknown component, missing, extra, wrong type, enum, range, length, format | Supported |
 | Expressions, operators, member access, built-in functions, `@Each`, custom functions | Supported |
-| State declarations and defaults, bindings | Parsed and evaluated as a snapshot. The host changes state with `session:setState`. |
-| Actions (`@Set`, `@Reset`, `@Run`, ...) | Evaluated to a serializable action plan. Nothing is executed. |
+| State declarations and defaults, bindings | Supported. The host changes state with `session:setState` (or `mount:setState`) and the next result reflects it. |
+| Actions (`@Set`, `@Reset`, `@Run`, `@ToAssistant`, `@OpenUrl`, ...) | Plain session: evaluated to a serializable action plan, not executed. Mounted session: executed. |
 | Edit merge and serialization back to source | Supported |
-| `Query` and `Mutation` statements | Parsed, never run. Listed in `result.unsupported`. |
-| Tools, MCP, conversation actions, form input, reactive re-evaluation | Not supported |
+| `Query` statements | Plain session: parsed, read their defaults, listed in `result.unsupported` unless the library declares `tools`. Mounted session: run through the host's tools, and re-run when their arguments change. FrameCraft: run by the renderer against game data, re-run on game events. |
+| `Mutation` statements | Mounted session only: run through the host's tools, with status, data and error. Otherwise parsed, never run, listed in `result.unsupported`. |
+| Tools | Mounted session: synchronous Lua functions supplied by the host. FrameCraft: the 22 game-data queries. |
+| Form state, conversation and URL actions | Mounted session. The events go to the host's `onEvent`. |
+| MCP | Not supported |
+| Reactive updates | The runtime does not watch values itself: a result is a snapshot of the current state and query results, and the host reads it again after a change. Scanning and parsing are incremental. FrameCraft's renderer does this re-read on every state change and query result. |
 | Limits (source bytes, statements, nodes, depth, evaluation steps) | FrameCraft extension, error `limit-exceeded` |
+
+Other limits of the mounted session (tools are synchronous, `refreshSeconds` is listed but not
+timed, no `query-cycle` detection) are in [docs/conformance.md](docs/conformance.md).
 
 In the FrameCraft panels themselves, the interactive pieces are the checklist and tabs, which keep
 their ticks and choice in component-local state, and the slider, which writes its state variable
-through `session:setState` so every expression reading it updates. Nothing implements OpenUI actions.
+through `session:setState` so every expression reading it updates. The FrameCraft library declares
+no actions, so its panels have no OpenUI actions to run.
 
 ## Components
 
@@ -193,7 +240,8 @@ items = Query("items", {itemIds: [3858, 7912]}, {rows: []})
 There are no secure buttons, macros, scripts, frame paths or free-form API names in the library, and
 there is no way for a program to reach one. The preview uses mock character data and says so on
 screen. Professions, reputation, power and cooldowns are queries now, and the spec's P1 layout and control
-components (portrait, icon, grid, tabs, slider) are built in library 2.3.0.
+components (portrait, icon, grid, tabs, slider) are built in library 2.3.0 and have been seen working
+in the game.
 
 ## Run Studio
 
@@ -328,8 +376,9 @@ There is no Lua binary to install. Tests run real PUC Lua through `lupa`
 
 ## Known problems
 
-- Much of the native toolkit is still unchecked in the real client: sliders, tick boxes, the
-  character portrait, dragging and locking. See [docs/forever-testing.md](docs/forever-testing.md).
+- In the real client, dragging sliders, clicking tick boxes, saved positions and locking are
+  confirmed by report rather than by screenshot, and the row-by-row checklist in
+  [docs/forever-testing.md](docs/forever-testing.md) is mostly not run yet (see Status).
 - In-combat buff tracking only knows a buff that has been seen out of combat at least once.
 - A required prop that fails validation on the root component leaves nothing to render (this is
   the OpenUI rule). A panel title over 80 characters does this.

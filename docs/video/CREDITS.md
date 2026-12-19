@@ -29,3 +29,12 @@ downbeat 1.16 s); the music's lift at bar 16 (36.1 s) is where the video switche
 `tools/capture.py` records Studio through a CDP screencast; `tools/render.py` composes the video
 with Pillow and ffmpeg. Both expect the captured frames and the music in a scratch folder (paths
 at the top of `render.py`), so they document the edit rather than run as-is.
+
+## framecraft-for-players.mp4
+
+A shorter cut for World of Warcraft players: 1920x1080, 30 fps, 41.6 s, about -16 LUFS. It uses the
+same music, starting at the track's lift (0:36), and the same footage: the real Mining night Studio
+take, then each panel's prompt typed on screen and the panel in game. The Seal watch, Buffs and
+cooldowns and Raid cockpit prompts are shortened excerpts of the saved prompts, marked as such on
+screen; every word shown is from the saved prompt. Built by `tools/render_players.py`, which imports
+`tools/render.py`.
