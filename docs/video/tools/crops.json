@@ -1,0 +1,63 @@
+{
+ "01-hero-sheet-repair-tab.png": [
+  26,
+  16,
+  444,
+  752
+ ],
+ "02-gathering-run-ore-tab.png": [
+  21,
+  9,
+  414,
+  519
+ ],
+ "03-bags-and-supplies.png": [
+  14,
+  5,
+  407,
+  648
+ ],
+ "04-professions-trade-tab.png": [
+  17,
+  0,
+  435,
+  259
+ ],
+ "05-daily-planner-quests-before-trim.png": null,
+ "06-pocket-hud-buff-tab.png": [
+  27,
+  11,
+  301,
+  224
+ ],
+ "07-seal-watch.png": [
+  47,
+  74,
+  297,
+  403
+ ],
+ "08-buffs-and-cooldowns-bars-tab.png": [
+  8,
+  7,
+  402,
+  784
+ ],
+ "09-target-and-party.png": [
+  9,
+  1,
+  403,
+  379
+ ],
+ "10-raid-cockpit.png": [
+  8,
+  8,
+  689,
+  572
+ ],
+ "11-daily-planner-quests-after-trim.png": [
+  12,
+  6,
+  429,
+  975
+ ]
+}

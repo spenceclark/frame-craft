@@ -10,9 +10,10 @@ ever executed: the program is data from the first byte to the last frame.
 
 ![Studio rendering a live model stream in the Lua preview](docs/screenshots/studio-live-stream.jpg)
 
-*Studio during a real model stream. The panel on the right is drawn by the Lua renderer running in
-the page. In this run the first component was on screen after 507 ms and the stream ended after
-1.06 s.*
+*Studio during a real model stream, opened with `?dev` so the source and timings show. The panel in the preview is drawn by the Lua renderer running
+in the page, while the OpenUI Lang source is still arriving on the right. In this run the model's
+first text came after 2.98 s, the first component was on screen 90 ms later, and the stream ended
+at 3.61 s.*
 
 Hackathon entry for Burn the Chat, renderer track. The full specification this was built from is in
 [docs/spec.md](docs/spec.md).
@@ -116,10 +117,11 @@ Level 1 (parse, evaluate, report), every case on each Lua version:
 | errors | 12 | 12 | 12 | 12 |
 | **Total** | **59** | **59 passed** | **59 passed** | **59 passed** |
 
-Level 2 (`interactions.json`, 12 cases in state and actions): **not attempted, skipped.** It needs
-action execution, a tool runner and form state, which this runtime does not have.
+Level 2 (`interactions.json`, 12 cases in state and actions): **all 12 pass** on Lua 5.1, 5.3 and
+5.4, through `OpenUI.mount` (`lua/openui/interact.lua`), which runs action plans, the host's tools
+and form state. The FrameCraft renderer and addon do not use `mount` yet.
 
-So this is a level 1 client. It does not claim full conformance with the specification. The details,
+It does not claim full conformance with the specification. The details,
 the deliberate choices where the spec leaves room, and the FrameCraft extensions are in
 [docs/conformance.md](docs/conformance.md). Reproduce with:
 
@@ -341,7 +343,7 @@ There is no Lua binary to install. Tests run real PUC Lua through `lupa`
 
 ## Licence and credits
 
-The licence for FrameCraft has not been chosen yet. The OpenUI specification and fixtures in
+FrameCraft is released under the [MIT licence](LICENSE). The OpenUI specification and fixtures in
 `vendor/openui-spec` are MIT licensed by their authors, and so is
 [wasmoon](https://github.com/ceifa/wasmoon), the Lua VM used by the preview. World of Warcraft is a
 trademark of Blizzard Entertainment; this project is not affiliated with Blizzard.
