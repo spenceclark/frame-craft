@@ -3,6 +3,8 @@
 **A streaming OpenUI Lang runtime and native renderer written in Lua**, demonstrated as World of
 Warcraft: Forever addon panels.
 
+An entry for [BurnTheChat](https://www.burnthechat.com/leaderboard/?project=20231ded-52e9-42bd-a8a1-b7e798795893&utm_source=copy&utm_medium=social&utm_campaign=burn_the_chat&utm_content=20231ded-52e9-42bd-a8a1-b7e798795893) hackathon.
+
 A model writes [OpenUI Lang](https://github.com/thesysdev/openui/tree/main/spec), a small
 declarative language for UI. FrameCraft parses that text in Lua as it streams, validates it against
 a component library, and draws native widgets. The model never writes Lua and no generated text is
