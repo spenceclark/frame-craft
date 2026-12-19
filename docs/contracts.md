@@ -158,6 +158,7 @@ local session = OpenUI.new({
   state     = { ["$name"] = value },                       -- initial values for declared state, optional
   functions = { Upper = function(args) return ... end },   -- custom function implementations, optional
   queries   = true,                                        -- extension: the host runs queries, optional
+  interactive = true,                                      -- extension: set by OpenUI.mount, optional
   onUpdate  = function(result) end,                        -- after append/finish when anything changed
 })
 session:append(chunk)             -- any byte boundary, any size
@@ -165,9 +166,12 @@ session:finish()                  -- host signals end of stream
 session:getResult()               -- see below; valid after every call
 session:getDiagnostics()          -- same list as result.errors
 session:getSource()
-session:setState(name, value)     -- host writes a state variable; the next result re-evaluates
+session:setState(name, value)     -- host writes a state variable; the next result re-evaluates;
+                                  -- nil restores the declared default (null if none)
 session:setQueryResult(name, v)   -- extension (queries = true): the latest result of query statement
                                   -- `name`, as OpenUI values; nil forgets it and the defaults return
+session:setInteractive()          -- extension: list queries and mutations for a host that runs them
+session:setMutationState(name, s) -- extension (interactive): { status, data, error } of a mutation
 session:dispose()
 
 OpenUI.parse(source, library, opts)   -- batch: new + append + finish, returns result
@@ -178,7 +182,35 @@ OpenUI.validateRules(rules, value)    -- form validation rules; OpenUI.Regex.tes
 OpenUI.isNode(v) / isAction(v) / isBinding(v) / isObject(v)
 OpenUI.fromLua(v)                     -- host data to OpenUI values: 1..n tables become arrays, other
                                       -- tables objects (string keys), nil/NaN/functions null
+
+-- Level 2 (lua/openui/interact.lua): runs what a click or typing does. Pure Lua, no UI.
+local mount = OpenUI.mount(session, {
+  tools   = { name = function(args) return result end },  -- read at call time; raise to fail; sync
+  onEvent = function(event) end,  -- { type, humanFriendlyMessage, params?, formName?, formState }
+  onError = function(err) end,    -- tool-not-found, tool-error, runtime-error (also mount:getErrors())
+  forms   = { Form = "name" },    -- component type -> the prop that names its form (this default)
+})
+mount:start()                     -- after session:finish(): runs the queries
+mount:find(statementId)           -- node, nearest form name (current tree)
+mount:findPath(path)              -- the same by node.path
+mount:run(node, prop, formName?)  -- runs the Action in node.props[prop] (default "action") in order
+mount:setState(name, value)       -- a two-way binding wrote; re-runs queries whose arguments changed
+mount:setField(formName, componentType, name, value)   -- an unbound input wrote; nil form = page
+mount:formState(formName)         -- what an event carries (language.md section 6.3)
+mount:sync()                      -- re-runs queries after the host wrote state on the session itself
 ```
+
+`OpenUI.mount` makes the session interactive: from then on every finished result has
+`result.mutations` and, when the library has no `tools`, `result.queries`, each entry
+`{ statementId, tool, args }` with the arguments evaluated with the current state; neither is listed
+in `unsupported`, and a mutation reference reads the latest `setMutationState` value. `mount:run`
+reads each action again from the latest tree right before it runs. `@Set` and `@Reset` write the
+session's state, `@Run` calls the mutation's tool (a missing tool or a raise sets
+`{ status = "error" }` and stops the plan) or fetches a query again, and `@ToAssistant`, `@OpenUrl`
+and library actions go to `onEvent`. Tool errors stay on the mount and never reach `result.errors`.
+The FrameCraft renderer and addon do not call `OpenUI.mount` yet: the FrameCraft library declares no
+actions, and its one bindable prop (`Slider.value`) writes through the renderer's own
+`session:setState` call.
 
 Result (fields are always present unless marked optional):
 
@@ -197,10 +229,13 @@ result = {
   fatal      = false,             -- a fatal error: nothing renders
   nodeCount  = 0,
   unsupported = { ... },          -- Mutation statements, and Query statements when the library has
-                                  -- no `tools`: parsed, never run
+                                  -- no `tools`: parsed, never run (empty for an interactive session)
+  mutations  = { { statementId = "save", tool = "createTicket", args = { title = "Bug" } } },
+                                  -- optional: interactive sessions only, once the stream has finished
   queries    = { { statementId = "items", tool = "items", args = { itemIds = { 3858 } },
-                   refreshSeconds = 30 (optional) } },     -- only when the library has `tools`; filled
-                                  -- once the stream has finished, valid queries only
+                   refreshSeconds = 30 (optional) } },     -- only when the library has `tools`, or the
+                                  -- session is interactive; filled once the stream has finished,
+                                  -- valid queries only
 }
 node = {
   type        = "Panel",
@@ -384,7 +419,13 @@ hidden pages as kept so it is not pruned.
 Aura rows carry `timer = "aura:<unit>:<auraInstanceID>"`. `Timers.read` answers it from
 `C_UnitAuras.GetAuraDuration` (the bar drains: `fill = false`), with plain `remaining` and
 `total` from `GetAuraDataByAuraInstanceID` when readable; an aura whose plain duration is 0 reads
-`{ status = "steady" }` (a full bar, no text), and one that is gone reads `unknown`. The `items`
+`{ status = "steady" }` (a full bar, no text), and one that is gone reads `unknown`. In combat the
+client hides many auras (a nil read, or no name), so a nil read there means "can't tell": the
+query keeps each aura it saw before, with its name, icon and instance id, until its known expiry
+passes, and `Timers.read` counts down from that expiry. Out of combat every read is the truth. A buff
+first cast during a fight is counted from the player's own `UNIT_SPELLCAST_SUCCEEDED` (skipped
+when `UNIT_SPELLCAST_SENT` named someone else), using the length the game showed for that buff
+before (`FrameCraftDB.auraLengths`, learned out of combat). Its row's timer is `cast:<spellID>`. The `items`
 query also takes `names`: each is matched, case-insensitively, against the item links in the bags,
 then against the client's item cache (`C_Item.GetItemInfoInstant`); an unmatched name gives
 `{ itemId = 0, name = <as asked>, count = 0 }`, never a guessed item.

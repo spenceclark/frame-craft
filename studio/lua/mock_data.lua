@@ -37,10 +37,10 @@ Studio.MockCharacter = {
         player = { name = "Mockadin", level = 45, class = "Paladin", race = "Dwarf", xp = 40886,
             xpMax = 117500, rested = 4890, guild = nil },
         professions = { rows = {
-            { name = "Blacksmithing", icon = 136241, level = 198, max = 225, kind = "primary" },
-            { name = "Mining", icon = 136248, level = 227, max = 300, kind = "primary" },
-            { name = "First Aid", icon = 135966, level = 270, max = 300, kind = "secondary" },
-            { name = "Cooking", icon = 133971, level = 6, max = 75, kind = "secondary" },
+            { name = "Blacksmithing", icon = 136241, level = 198, bonus = 0, max = 225, kind = "primary" },
+            { name = "Mining", icon = 136248, level = 227, bonus = 4, max = 300, kind = "primary" },
+            { name = "First Aid", icon = 135966, level = 270, bonus = 0, max = 300, kind = "secondary" },
+            { name = "Cooking", icon = 133971, level = 6, bonus = 0, max = 75, kind = "secondary" },
         } },
         skills = { defense = 229, rows = {
             { skillId = 160, name = "Maces", group = "Weapon Skills", rank = 212, bonus = 5, max = 225 },

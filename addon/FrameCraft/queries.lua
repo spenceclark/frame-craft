@@ -235,12 +235,13 @@ Queries.professions = {
         for slot = 1, PROFESSION_SLOTS do
             local index = plainNumber(packed[slot + 1])
             if index then
-                local ok, name, icon, level, maxLevel = call(GetProfessionInfo, index)
+                local ok, name, icon, level, maxLevel, _, _, _, modifier = call(GetProfessionInfo, index)
                 if ok and plainString(name) then
                     rows[#rows + 1] = {
                         name = text(name, "Profession"),
                         icon = fileId(icon),
                         level = count(level),
+                        bonus = count(modifier),   -- from gear or buffs, not part of level
                         max = atLeastOne(maxLevel),
                         kind = slot <= 2 and "primary" or "secondary",
                     }
@@ -542,40 +543,223 @@ Queries.currencies = {
 
 local AURA_UNITS = { player = true, target = true, pet = true, focus = true }
 
+local function inCombat()
+    local ok, locked = call(InCombatLockdown)
+    return ok and plain(locked) == true
+end
+
+-- What each unit's auras looked like the last time the game showed them. In combat Forever
+-- hides many auras (they read as nil, or without a name: FatCooldowns TRICKS.md section 2), and
+-- a nil read then means "can't tell", not "gone". So in combat an aura seen before keeps its
+-- row, name and icon until its known expiry passes; out of combat every read is the truth.
+-- memory[unit .. filter] = { guid, order = { instance, ... }, byInstance = { [id] = entry } }
+local auraMemory = {}
+
+local function unitGuid(unit)
+    local ok, guid = call(UnitGUID, unit)
+    return ok and plainString(guid) or nil
+end
+
+-- Buffs first cast during a fight. The game may hide such a buff from every read, so it is
+-- counted from the player's own cast instead (FatCooldowns TRICKS.md section 2):
+-- UNIT_SPELLCAST_SUCCEEDED names the spell when its id is plain, and the buff's length is the
+-- one the game showed last time, kept in SavedVariables so it survives a reload.
+local sessionLengths = {}
+local casts = {}     -- spell name -> { at, spellId, icon }
+local sentTo = {}    -- spell name -> false when the cast went to someone else
+
+local function auraLengths()
+    local persistence = Addon.Persistence
+    return persistence and persistence.auraLengths and persistence.auraLengths() or sessionLengths
+end
+
+local function learnLength(name, seconds)
+    if type(name) ~= "string" or not seconds or seconds < 0 or seconds > 86400 then return end
+    seconds = floor(seconds + 0.5)
+    sessionLengths[name] = seconds
+    local saved = auraLengths()
+    if saved ~= sessionLengths and saved[name] ~= seconds then saved[name] = seconds end
+end
+
+local function spellInfo(id)
+    local api = C_Spell
+    if not (api and id) then return nil end
+    local ok, info = call(api.GetSpellInfo, id)
+    if not ok or type(plain(info)) ~= "table" then return nil end
+    return text(info.name, nil), fileId(info.iconID)
+end
+
+local function onCastEvent(_, event, unit, a2, a3, a4)
+    if plainString(unit) ~= "player" then return end
+    if event == "UNIT_SPELLCAST_SENT" then        -- unit, target name, castGUID, spellID
+        local name = spellInfo(plainNumber(a4))
+        if not name then return end
+        local target = plainString(a2)
+        local _, me = call(UnitName, "player")
+        me = plainString(me)
+        -- Forever names read "Name Surname" in events but "Name" from UnitName: first words.
+        local other = target and target ~= "" and me and target ~= me
+            and string.match(target, "^[^%s%-]+") ~= me
+        sentTo[name] = not other
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then   -- unit, castGUID, spellID
+        local id = plainNumber(a3)
+        local name, icon = spellInfo(id)
+        if not name then return end
+        local onMe = sentTo[name]
+        sentTo[name] = nil
+        if onMe == false then return end
+        local _, now = call(GetTime)
+        now = plainNumber(now)
+        if now then casts[name] = { at = now, spellId = floor(id), icon = icon } end
+    end
+end
+
+if type(CreateFrame) == "function" then
+    local ok, frame = pcall(CreateFrame, "Frame")
+    if ok and frame then
+        for _, event in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED" }) do
+            pcall(frame.RegisterEvent, frame, event)
+        end
+        frame:SetScript("OnEvent", onCastEvent)
+    end
+end
+
+-- A buff cast during this fight with a known length that is still running, as an aura entry.
+local function castEntry(name, now)
+    local cast = casts[name]
+    local length = auraLengths()[name] or sessionLengths[name]
+    if not (cast and length and length > 0 and now) or cast.at + length <= now then return nil end
+    return { name = name, icon = cast.icon, spellId = cast.spellId, stacks = 0, duration = length,
+        expires = cast.at + length, cast = cast.spellId }
+end
+
+local function auraRow(unit, entry, now)
+    local timed = entry.duration > 0 and entry.expires ~= nil and now ~= nil
+    local remaining = timed and math.max(entry.expires - now, 0) or 0
+    return {
+        name = entry.name or "Aura", hidden = entry.name == nil, icon = entry.icon,
+        spellId = entry.spellId, stacks = entry.stacks,
+        timed = timed, remainingSeconds = floor(remaining),
+        durationSeconds = timed and floor(entry.duration + 0.5) or 0,
+        timer = entry.instance and ("aura:" .. unit .. ":" .. string.format("%d", entry.instance))
+            or (entry.cast and ("cast:" .. string.format("%d", entry.cast))) or "",
+    }
+end
+
 Queries.auras = {
-    events = { "UNIT_AURA", "PLAYER_TARGET_CHANGED", "UNIT_PET", "PLAYER_ENTERING_WORLD" },
+    events = { "UNIT_AURA", "PLAYER_TARGET_CHANGED", "UNIT_PET", "PLAYER_ENTERING_WORLD",
+        "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UNIT_SPELLCAST_SUCCEEDED" },
     interval = 1,   -- remaining time counts down
     fetch = function(args)
         local unit = type(args) == "table" and plainString(args.unit) or "player"
         if not AURA_UNITS[unit] then unit = "player" end
         local harmful = type(args) == "table" and plainString(args.kind) == "harmful"
+        local filter = harmful and "HARMFUL" or "HELPFUL"
         local api = C_UnitAuras
         if not api or not api.GetAuraDataByIndex then return nil end
         local _, now = call(GetTime)
         now = plainNumber(now)
-        local rows = {}
-        for index = 1, 40 do
-            local ok, aura = call(api.GetAuraDataByIndex, unit, index, harmful and "HARMFUL" or "HELPFUL")
-            aura = ok and plain(aura) or nil
-            if type(aura) ~= "table" then break end
-            if #rows >= MAX_ROWS then break end
-            local duration = plainNumber(aura.duration)
-            local expires = plainNumber(aura.expirationTime)
-            local name = text(aura.name, nil)
-            local instance = plainNumber(aura.auraInstanceID)
-            local timed = duration and duration > 0 and expires and expires > 0 and now and true or false
-            local remaining = timed and math.max(expires - now, 0) or 0
-            rows[#rows + 1] = {
-                name = name or "Aura", hidden = name == nil, icon = fileId(aura.icon),
-                spellId = count(aura.spellId), stacks = count(aura.applications),
-                timed = timed, remainingSeconds = floor(remaining),
-                durationSeconds = timed and floor(duration + 0.5) or 0,
-                timer = instance and ("aura:" .. unit .. ":" .. string.format("%d", instance)) or "",
-            }
+        local combat = inCombat()
+        local guid = unitGuid(unit)
+        local memory = auraMemory[unit .. filter]
+        if not memory or memory.guid ~= guid then
+            memory = { guid = guid, order = {}, byInstance = {} }
+            auraMemory[unit .. filter] = memory
         end
+        local read = {}   -- this read, in order: entries
+        for index = 1, 40 do
+            local ok, aura = call(api.GetAuraDataByIndex, unit, index, filter)
+            aura = ok and plain(aura) or nil
+            if type(aura) == "table" then
+                local instance = plainNumber(aura.auraInstanceID)
+                local known = instance and memory.byInstance[instance]
+                local duration = plainNumber(aura.duration)
+                local expires = plainNumber(aura.expirationTime)
+                local name = text(aura.name, nil)
+                local entry = {
+                    instance = instance,
+                    name = name or (known and known.name),
+                    icon = fileId(aura.icon) or (known and known.icon),
+                    spellId = count(aura.spellId) ~= 0 and count(aura.spellId) or (known and known.spellId or 0),
+                    stacks = count(aura.applications),
+                    duration = duration or (known and known.duration) or 0,
+                    expires = (expires and expires > 0) and expires or (known and known.expires),
+                }
+                read[#read + 1] = entry
+            elseif not combat then
+                break   -- out of combat a nil read is the end of the list
+            end
+        end
+        local entries = read
+        if combat then
+            -- Keep what the game showed before and no longer shows, until it runs out.
+            local present = {}
+            for i = 1, #read do
+                if read[i].instance then present[read[i].instance] = read[i] end
+            end
+            entries = {}
+            for i = 1, #memory.order do
+                local id = memory.order[i]
+                local entry = present[id] or memory.byInstance[id]
+                local lasting = entry.duration <= 0 or entry.expires == nil
+                if present[id] or lasting or (now and entry.expires > now) then
+                    entries[#entries + 1] = entry
+                end
+                present[id] = nil
+            end
+            for i = 1, #read do
+                local id = read[i].instance
+                if id == nil or present[id] then entries[#entries + 1] = read[i] end
+            end
+            -- Buffs on the player cast during this fight: a recast refreshes the row the game
+            -- showed before; one the game hides entirely gets a row of its own.
+            if unit == "player" and not harmful then
+                local named = {}
+                for i = 1, #entries do
+                    if entries[i].name then named[entries[i].name] = entries[i] end
+                end
+                for name in pairs(casts) do
+                    local fromCast = castEntry(name, now)
+                    local shown = named[name]
+                    if fromCast and shown then
+                        if shown.duration > 0 and (shown.expires == nil or shown.expires < fromCast.expires) then
+                            shown.expires = fromCast.expires
+                        end
+                    elseif fromCast then
+                        entries[#entries + 1] = fromCast
+                    end
+                end
+            end
+        elseif unit == "player" and not harmful then
+            for i = 1, #read do
+                local entry = read[i]
+                if entry.name and plainNumber(entry.duration) then learnLength(entry.name, entry.duration) end
+            end
+        end
+        -- Remember what is known now, in the order shown.
+        local order, byInstance = {}, {}
+        for i = 1, #entries do
+            local entry = entries[i]
+            if entry.instance and entry.name and not byInstance[entry.instance] then
+                order[#order + 1] = entry.instance
+                byInstance[entry.instance] = entry
+            end
+        end
+        memory.order, memory.byInstance = order, byInstance
+        local rows = {}
+        for i = 1, math.min(#entries, MAX_ROWS) do rows[i] = auraRow(unit, entries[i], now) end
         return { unit = unit, count = #rows, rows = rows }
     end,
 }
+
+-- The remembered aura behind a timer key, for a combat read that comes back empty.
+local function rememberedAura(unit, instance)
+    for _, filter in ipairs({ "HELPFUL", "HARMFUL" }) do
+        local memory = auraMemory[unit .. filter]
+        local entry = memory and memory.byInstance[instance]
+        if entry then return entry end
+    end
+end
 
 -- cooldowns ---------------------------------------------------------------------------------
 
@@ -635,6 +819,15 @@ function Timers.read(key)
         end
         return state
     end
+    local castId = tonumber(string.match(key, "^cast:(%d+)$") or "")
+    if castId then
+        local name = spellInfo(castId)
+        local _, now = call(GetTime)
+        local entry = name and castEntry(name, plainNumber(now))
+        if not entry then return { status = "unknown" } end
+        return { status = "running", fill = false, remaining = entry.expires - plainNumber(now),
+            total = entry.duration }
+    end
     local unit, instance = string.match(key, "^aura:(%a+):(%d+)$")
     instance = tonumber(instance or "")
     if unit and instance and AURA_UNITS[unit] then
@@ -653,6 +846,12 @@ function Timers.read(key)
         local expires = type(data) == "table" and plainNumber(data.expirationTime) or nil
         local _, now = call(GetTime)
         now = plainNumber(now)
+        if not data and not state.duration and inCombat() then
+            -- Hidden in combat: count down from what the game showed before.
+            local known = rememberedAura(unit, instance)
+            if known and known.duration <= 0 then return { status = "steady" } end
+            if known and known.expires then length, expires = known.duration, known.expires end
+        end
         if length and expires and now then
             state.remaining = math.max(expires - now, 0)
             state.total = length

@@ -84,6 +84,7 @@ const els = {
     saveNote: $("save-note"),
     saveError: $("save-error"),
     panels: $("panels"),
+    panelCount: $("panel-count"),
     targetDetails: /** @type {HTMLDetailsElement} */ ($("target-details")),
     targetSummary: $("target-summary"),
     targetView: $("target-view"),
@@ -97,6 +98,9 @@ const els = {
     runStatus: $("run-status"),
     runLabel: $("run-label"),
     stage: $("stage"),
+    previewCard: $("preview-card"),
+    expanded: /** @type {HTMLDialogElement} */ ($("expanded-preview")),
+    expand: $("expand"),
     timings: $("timings"),
     runMessage: $("run-message"),
     mockReset: /** @type {HTMLButtonElement} */ ($("mock-reset")),
@@ -299,10 +303,15 @@ function renderModels(defaultId) {
         fill(els.model, h("option", { value: "" }, "No model configured"));
         showText(
             els.generationNote,
-            "Generation is off: the service has no model configured. Set OPENROUTER_API_KEY (or another provider key and model in .env) and restart the service. " +
-            "Your saved panels and deployment work without a key.",
+            "To generate panels, set OPENROUTER_API_KEY or configure a provider in .env and restart Studio. You can still load and deploy saved panels.",
         );
     }
+    showModelTitle();
+}
+
+// Long model names may be truncated in the closed selector.
+function showModelTitle() {
+    els.model.title = els.model.selectedOptions[0]?.textContent ?? "";
 }
 
 function renderExamples() {
@@ -356,7 +365,7 @@ async function onGenerate() {
     resetMessages();
     const run = controller.begin({
         kind: "model",
-        label: `${editing ? "Changing the panel" : "Generating"} with ${modelLabel}.`,
+        label: `Model · ${modelLabel}`,
         panelId: state.currentPanel?.id ?? "preview",
         title: state.currentPanel?.title ?? "FrameCraft",
     });
@@ -441,6 +450,9 @@ function setCurrentPanel(panel) {
     state.currentPanel = panel;
     state.titleTouched = false;
     els.saveTitle.value = panel?.title ?? "";
+    for (const row of els.panels.querySelectorAll("[data-panel-id]")) {
+        row.classList.toggle("row-current", row.getAttribute("data-panel-id") === panel?.id);
+    }
 }
 
 function resetMessages() {
@@ -460,7 +472,7 @@ function scheduleRender() {
 }
 
 const STATUS_CHIP = {
-    streaming: { text: "streaming", kind: "info live" },
+    streaming: { text: "in progress", kind: "info live" },
     done: { text: "complete", kind: "good" },
     incomplete: { text: "incomplete", kind: "bad" },
     cancelled: { text: "cancelled", kind: "warn" },
@@ -482,6 +494,7 @@ function renderRun(run) {
     els.generate.disabled = !ready || !generationAvailable();
     els.model.disabled = !generationAvailable();
     els.cancel.disabled = !streaming;
+    els.cancel.hidden = !streaming;
     els.discard.disabled = !run;
     for (const button of els.examples.querySelectorAll("button")) button.disabled = !ready;
     const canEdit = !!run && run.status !== "streaming" && run.source !== "";
@@ -490,7 +503,7 @@ function renderRun(run) {
 
     if (!run) {
         els.runStatus.hidden = true;
-        els.runLabel.textContent = "Describe a panel and press Generate, or load one of your saved panels.";
+        els.runLabel.textContent = "";
         fill(els.timings);
         showText(els.runMessage, null);
         els.sourceMeta.textContent = "";
@@ -502,7 +515,7 @@ function renderRun(run) {
     els.runStatus.hidden = false;
     els.runStatus.className = `chip ${chip.kind}`;
     els.runStatus.textContent = chip.text;
-    els.runLabel.textContent = run.label;
+    els.runLabel.textContent = DEV || run.kind !== "model" || streaming ? run.label : "";
     els.sourceMeta.textContent = `${run.source.length} characters${streaming ? ", still arriving" : ""}`;
 
     /** @type {[string, string][]} */
@@ -554,7 +567,7 @@ function brokenSummary(d) {
     if (!d.hasRoot) issues.push("it has no panel to draw");
     const first = issues[0] ?? "the program is not complete";
     const more = issues.length > 1 ? ` (and ${issues.length - 1} more problem${issues.length === 2 ? "" : "s"})` : "";
-    return `Part of this panel is broken, so it can't be saved or deployed: ${first}${more}. Generate again, or tick "Change the panel" and ask for a fix.`;
+    return `Part of this panel is broken, so it can't be saved or deployed: ${first}${more}. Generate again, or tick "Edit the panel in preview" and ask for a fix.`;
 }
 
 /** @param {Run | null} run */
@@ -682,14 +695,14 @@ function renderSaveControls(run) {
     els.saveNew.disabled = !canSave || title === "";
     els.saveUpdate.hidden = !state.currentPanel;
     els.saveUpdate.disabled = !canSave || title === "";
-    if (state.currentPanel) els.saveUpdate.textContent = `Update "${state.currentPanel.title}"`;
+    if (state.currentPanel) els.saveUpdate.title = `Update "${state.currentPanel.title}"`;
     if (!state.panelsAvailable) {
         els.saveNote.textContent = "The panel library is not available on this service.";
-    } else if (!run) {
-        els.saveNote.textContent = "Generate or load a panel, then save it here.";
+    } else if (!run || run.status === "streaming") {
+        els.saveNote.textContent = "";
     } else if (controller?.canSave) {
         els.saveNote.textContent = state.currentPanel
-            ? "Ready to save. Update keeps it as the same panel; Save as new makes a copy."
+            ? `Update replaces "${state.currentPanel.title}". Save as new makes a copy.`
             : "Ready to save to your panels.";
     } else {
         els.saveNote.textContent = `Cannot save: ${controller?.saveBlockedReason ?? ""}`;
@@ -697,6 +710,8 @@ function renderSaveControls(run) {
 }
 
 function renderPanels() {
+    els.panelCount.hidden = !state.panelsAvailable;
+    els.panelCount.textContent = String(state.panels.length);
     if (!state.panelsAvailable) {
         fill(els.panels, h("li", { class: "empty" }, "The panel library is not available on this service."));
         return;
@@ -864,13 +879,13 @@ function renderDeployControls(run) {
         );
         if (els.targetPath.value === "" && document.activeElement !== els.targetPath) els.targetPath.value = d.target.path;
     } else {
-        fill(els.targetView, h("p", { class: "note" }, "No addon folder is configured. Enter the folder of the installed FrameCraft addon (…\\Interface\\AddOns\\FrameCraft)."));
+        fill(els.targetView, h("p", { class: "note" }, "Enter the path to your installed FrameCraft addon."));
     }
     // Deploy publishes the saved, enabled panels. It stays off without a valid folder, and
     // while the preview holds a stream that is running or did not complete.
     /** @type {string | null} */
     let blocked = null;
-    if (!d.target?.valid) blocked = "Deploy is off until a valid FrameCraft addon folder is configured.";
+    if (!d.target?.valid) blocked = "Choose your FrameCraft addon folder to enable deployment.";
     else if (run?.status === "streaming") blocked = "Deploy is off while a stream is running.";
     else if (run?.status === "incomplete" || run?.status === "cancelled") blocked = "Deploy is off: the program in the preview is incomplete and was not saved. Clear the preview or generate again.";
     const enabledCount = state.panels.filter((p) => p.enabled).length;
@@ -879,7 +894,7 @@ function renderDeployControls(run) {
     // Deploying zero panels over a deployment that has some (clearing the game) stays allowed.
     if (blocked === null && !unsaved && enabledCount === 0 && !d.pending_changes) {
         blocked = state.panels.length === 0
-            ? "Nothing to deploy yet: generate or load a panel first. Deploy saves the panel in the preview and writes it to the game."
+            ? "Generate or load a panel to deploy it to the game."
             : "Nothing to deploy: every saved panel is disabled. Tick a panel in the library to include it.";
     }
     els.deploy.disabled = blocked !== null || state.busy;
@@ -894,9 +909,7 @@ function renderDeployControls(run) {
                 ? `Deploy first updates "${state.currentPanel?.title}" in the library with the program in the preview.`
                 : `Deploy first saves the preview as a new panel, "${titleForSave()}".`)
             : "",
-        `${unsaved ? "Then it sends" : "Deploy sends"} ${total} enabled panel${total === 1 ? "" : "s"} to the game.`,
-        !unsaved && d.pending_changes ? "There are saved changes that are not deployed yet." : "",
-        !unsaved && !d.pending_changes ? "The game already has the latest version of your panels." : "",
+        `${total} enabled panel${total === 1 ? "" : "s"} ${unsaved || d.pending_changes ? "ready to deploy" : "deployed to disk"}.`,
         run && run.source !== "" && !controller?.canSave && run.status !== "streaming"
             ? "The program in the preview cannot be saved, so it is not included." : "",
     ].filter(Boolean).join(" ");
@@ -1009,7 +1022,23 @@ function renderMock() {
 
 // -- events ---------------------------------------------------------------------------------------------
 
+// Move the existing surface so expanding preserves the stream and interactive widgets.
+els.expand.addEventListener("click", () => {
+    if (els.expanded.open) return els.expanded.close();
+    els.expanded.append(els.previewCard);
+    els.expand.title = "Restore preview";
+    els.expand.setAttribute("aria-label", els.expand.title);
+    els.expanded.showModal();
+});
+els.expanded.addEventListener("close", () => {
+    els.expanded.before(els.previewCard);
+    els.expand.title = "Expand preview";
+    els.expand.setAttribute("aria-label", els.expand.title);
+    els.expand.focus({ preventScroll: true });
+});
+
 els.generate.addEventListener("click", () => void onGenerate());
+els.model.addEventListener("change", showModelTitle);
 els.cancel.addEventListener("click", onCancel);
 els.discard.addEventListener("click", onDiscard);
 els.prompt.addEventListener("keydown", (e) => {

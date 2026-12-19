@@ -28,6 +28,8 @@ W.knownEvents = {
     UPDATE_FACTION = true, QUEST_LOG_UPDATE = true, UNIT_QUEST_LOG_CHANGED = true,
     UPDATE_INVENTORY_DURABILITY = true, PLAYER_EQUIPMENT_CHANGED = true,
     CURRENCY_DISPLAY_UPDATE = true, UNIT_AURA = true, PLAYER_TARGET_CHANGED = true, UNIT_PET = true,
+    PLAYER_REGEN_ENABLED = true, PLAYER_REGEN_DISABLED = true, UNIT_SPELLCAST_SENT = true,
+    UNIT_SPELLCAST_SUCCEEDED = true,
     SPELL_UPDATE_COOLDOWN = true, SPELLS_CHANGED = true, GROUP_ROSTER_UPDATE = true,
     UNIT_HEALTH = true, UNIT_CONNECTION = true, UPDATE_INSTANCE_INFO = true, ZONE_CHANGED = true,
     ZONE_CHANGED_NEW_AREA = true, ZONE_CHANGED_INDOORS = true,
@@ -733,7 +735,7 @@ end
 function GetProfessionInfo(index)
     local p = W.game.professions[index]
     if not p then error("GetProfessionInfo: bad index") end
-    return p.name, p.icon, read(p.level), p.max, 1, index + 86, 129, 0, -1, 0, p.name
+    return p.name, p.icon, read(p.level), p.max, 1, index + 86, 129, p.bonus or 0, -1, 0, p.name
 end
 
 C_SkillInfo = {}
@@ -821,6 +823,11 @@ function C_CurrencyInfo.GetCurrencyListInfo(index)
 end
 
 function GetTime() return W.now + 1000 end
+function InCombatLockdown() return W.combat == true end
+function UnitGUID(unit)
+    if type(unit) ~= "string" then error("UnitGUID: unit", 2) end
+    return unit .. "-" .. tostring(W.generation or 0)
+end
 
 -- The client renders the unit's portrait into the texture; the stub records which unit.
 function SetPortraitTexture(texture, unit, disableMasking)
@@ -852,22 +859,25 @@ local function auraByInstance(unit, instance)
         end
     end
 end
+-- An aura with combatHidden = true reads as nil in combat (FatCooldowns TRICKS.md section 2),
+-- by index and by instance; the list keeps its other entries at their indices.
+local function hiddenNow(a) return W.combat and a.combatHidden end
 function C_UnitAuras.GetAuraDataByIndex(unit, index, filter)
     local list = W.game.auras[unit] and W.game.auras[unit][filter]
     local a = list and list[index]
-    if not a then return nil end
+    if not a or hiddenNow(a) then return nil end
     return auraData(unit, a, filter)
 end
 function C_UnitAuras.GetAuraDataByAuraInstanceID(unit, instance)
     number(instance, "GetAuraDataByAuraInstanceID auraInstanceID")
     local a, filter = auraByInstance(unit, instance)
-    if not a then return nil end
+    if not a or hiddenNow(a) then return nil end
     return auraData(unit, a, filter)
 end
 function C_UnitAuras.GetAuraDuration(unit, instance)
     number(instance, "GetAuraDuration auraInstanceID")
     local a = auraByInstance(unit, instance)
-    if not a then return nil end
+    if not a or hiddenNow(a) then return nil end
     if not a.duration or a.duration <= 0 then return newDuration(0, 0, W.combat) end
     return newDuration(a.expires + 1000 - a.duration, a.duration, W.combat)
 end
@@ -1010,6 +1020,7 @@ function GetLatestThreeSenders() return (table.unpack or unpack)(W.game.mail.sen
 -- Back to a quiet, logged-out client with default game values. Frames stay (the client
 -- cannot destroy them either), but nothing is pending and nothing has been printed.
 function W.reset()
+    W.generation = (W.generation or 0) + 1   -- a fresh world: units get new GUIDs
     W.now, W.timers, W.timerSeq = 0, {}, 0
     W.tickers = {}
     W.printed, W.errors = {}, {}
@@ -1043,7 +1054,7 @@ function W.reset()
             [5] = { name = "First Aid", icon = 135966, level = 270, max = 300 },
             [6] = { name = "Blacksmithing", icon = 136241, level = 198, max = 225 },
             [7] = { name = "Cooking", icon = 133971, level = 6, max = 75 },
-            [8] = { name = "Mining", icon = 136248, level = 227, max = 300 },
+            [8] = { name = "Mining", icon = 136248, level = 227, bonus = 4, max = 300 },
         },
         factions = {
             { name = "Alliance", factionID = 469, isHeader = true, isHeaderWithRep = false, reaction = 5,

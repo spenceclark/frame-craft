@@ -2,11 +2,37 @@
 
 Owner: WoW addon workstream. Client: World of Warcraft: Forever, `## Interface: 16001`.
 
-**Nothing in this file has been run in the game client yet.** The addon was written and tested
-against API stubs (`tests/lua/addon/wow_stubs.lua`) under real Lua 5.1, 5.3 and 5.4. Stubs prove
-the logic; they do not prove that a frame looks right, that a texture path exists or that an API
-behaves the same in this client. Every line of the matrix below is `untested` until Spencer runs
-it and changes the status to `pass` or `fail` (with the BugSack text).
+The addon was written and tested against API stubs (`tests/lua/addon/wow_stubs.lua`) under real
+Lua 5.1, 5.3 and 5.4. Stubs prove the logic; they do not prove that a frame looks right, that a
+texture path exists or that an API behaves the same in this client. Those things are only known
+once they have been seen in the game, and the matrix below records what Spencer has seen.
+
+## 0. Where the in-game run stands (18 Dec 2026)
+
+Spencer has run Studio deployments in the Forever client. The bundled gathering example and the
+corrupted-SavedVariables cases have not been run.
+
+**Confirmed in game:**
+
+- Deployed panels show after `/reload`: Professions, Character sheet, Bag counts and Buffs.
+- The WoW-style window look: the tooltip border's corners line up, the border is tinted gold while
+  unlocked, the title has its divider line, and text has the game's drop shadow.
+- Bag counts by item name (the `items` query with `names`).
+- Buff icons show their countdown timers (native aura timers).
+- The mining tracker works and shows the skill bonus from gear (the `professions` query's `bonus`).
+- Earlier the same day: weapon skills (Q2), spell cooldown Timers in and out of combat (Q9), and
+  health and mana UnitBars (Q13).
+
+**Not confirmed yet:** sliders (dragging, and whether the value survives `/reload`), tick boxes,
+the CharacterPortrait, and everything still marked `untested` below.
+
+**In-combat buff tracking:** in combat the game hides many buffs from addons. FrameCraft keeps
+showing them: it remembers each buff it has read, and counts a recast from your own casts so the
+timer restarts (a buff's length, once seen, is kept in SavedVariables, so it survives `/reload`).
+The one condition is that a buff must have been seen out of combat once; a buff
+FrameCraft has never read out of combat stays hidden while the game hides it. This tracking
+was briefly taken out and is being put back, with docs/spec.md section 7 changed to allow it. It
+has not been confirmed in game in its restored form (U9, Q8).
 
 ## 1. What was installed and where
 
@@ -38,8 +64,10 @@ belongs to Studio's Deploy button).
 
 The exact file list of the last install is whatever `FrameCraft.toc` in that folder lists.
 
-The installed `Generated.lua` is the bundled example with the panel id Studio derives for the
-gathering example (`8d23053c-a085-52de-a0d2-46efdc4692b7`), so position and ticks carry over when
+Studio deployments have since replaced the installed `Generated.lua` (Professions, Character
+sheet, Bag counts and Buffs on 18 Dec 2026), so the in-game revision and panels are Studio's. At
+first install it was the bundled example with the panel id Studio derives for the gathering
+example (`8d23053c-a085-52de-a0d2-46efdc4692b7`), so position and ticks carry over when
 Studio or `uv run framecraft deploy-example gathering` deploys the same example later. Studio's
 deploy target is already set to this folder (`uv run framecraft status` shows it).
 
@@ -70,8 +98,8 @@ One chat line right after the loading screen:
 FrameCraft: revision bundled-example-1, 1 of 1 panels drawn. /framecraft for commands.
 ```
 
-and **one** window near the top left of the screen (about 40 px in, 140 px down), dark, with a
-gold 1 px border and a title bar:
+and **one** window near the top left of the screen (about 40 px in, 140 px down), dark, with the
+game's tooltip border (gold while unlocked) and a title with a divider line under it:
 
 - **Normal case, "1 of 1 panels drawn":** the window is titled `Gathering dashboard`, 320 wide,
   and contains: a row with `Gold` and your money as `12g 34s 56c` on the left and `Bags` with
@@ -94,7 +122,7 @@ example.
 |---|---|
 | `/framecraft` | one line listing the commands |
 | `/framecraft status` | version, deployed revision, library version, panel counts, one line per panel, skipped panels, last notes |
-| `/framecraft lock` | border turns black, windows cannot be dragged, clicks outside the tick boxes pass through to the game |
+| `/framecraft lock` | border turns silver grey, windows cannot be dragged, clicks outside the tick boxes pass through to the game |
 | `/framecraft unlock` | gold border, windows can be dragged again |
 | `/framecraft hide` / `show` | all FrameCraft windows disappear / come back |
 | `/framecraft toggle gath` | hides or shows the panel whose title starts with "gath" (or use the panel id) |
@@ -103,7 +131,9 @@ example.
 
 ## 5. Smoke matrix
 
-Status values: `untested`, `pass`, `fail`. Change them in place.
+Status values: `untested`, `pass`, `fail`, `partial` (some of the expected behaviour seen, the rest
+not checked yet). A row is `pass` only when everything in its Expected column was seen. Results
+carry who saw them and the date. Change them in place.
 
 ### 5.1 Load and Gate A
 
@@ -113,7 +143,7 @@ Status values: `untested`, `pass`, `fail`. Change them in place.
 | A2 | Login with BugSack open | no FrameCraft errors | untested |
 | A3 | Chat line after login | `revision bundled-example-1, 1 of 1 panels drawn` | untested |
 | A4 | A window is visible | section 3, normal case | untested |
-| A5 | Overwrite `Generated.lua` (Studio Deploy, or edit the `revision` string and a title by hand), then `/reload` | chat line and `/framecraft status` show the new revision; the window changes | untested |
+| A5 | Overwrite `Generated.lua` (Studio Deploy, or edit the `revision` string and a title by hand), then `/reload` | chat line and `/framecraft status` show the new revision; the window changes | partial. Spencer, 18 Dec 2026: Studio-deployed panels (Professions, Character sheet, Bag counts, Buffs) show after `/reload`; chat line and status output not reported |
 | A6 | Put a syntax error into `Generated.lua`, `/reload` | BugSack shows the Lua syntax error for Generated.lua; FrameCraft still loads and shows the `FrameCraft 0.1.0` diagnostic window saying Generated.lua did not load | untested |
 | A7 | In `Generated.lua` set one panel's `source` to `""` next to a valid panel, `/reload` | valid panel drawn; chat says `skipped panel N: no source`; no Lua error | untested |
 | A8 | `/reload` ten times | still exactly one window per panel, no errors | untested |
@@ -123,17 +153,17 @@ Status values: `untested`, `pass`, `fail`. Change them in place.
 
 | # | Component | Expected | Status |
 |---|---|---|---|
-| C1 | Panel | titled window, 320 wide, content not clipped at the bottom, solid (opaque) dark background, 1 px border | untested |
+| C1 | Panel | titled window, content not clipped at the bottom, solid (opaque) dark background, the game's tooltip border with its corners lined up, gold while unlocked, a divider line under the title | partial. Spencer, 18 Dec 2026: border corners line up, gold unlocked tint, title divider all correct; clipping and lock tint not reported |
 | C2 | Row | Gold and Bags sit side by side with equal widths and a gap | untested |
 | C3 | Column | Materials heading and the two trackers stack with even gaps | untested |
 | C4 | Text | `Materials` is gold and larger (16); no text ends in an unexpected `...`; nothing overlaps | untested |
 | C5 | ProgressBar | not in the bundled example: deploy any panel with `ProgressBar("Label", 30, 120)`; shows `30 / 120` and a quarter-full bar | untested |
-| C6 | Checklist | three rows; clicking the box or its label toggles the tick; the tick texture is visible | untested |
+| C6 | Checklist | three rows; clicking the box or its label toggles the tick; the tick texture is visible | untested (tick boxes not confirmed in game yet) |
 | C7 | `money` query | `Gold: 69g 57s 24c` style text matches the backpack money display | untested |
 | C8 | `bags` query | Bags bar `used / total` matches your bags (all equipped bags, backpack included) | untested |
 | C9 | `items` query | one bar per tracked item with its icon at the left, the item name once cached, your carried count over 50; bar turns green at 50 | untested |
-| C12 | `professions` query (examples/professions.oui) | one bar per profession with its icon, level / max matching the skill window; primary green, secondary blue | untested |
-| C10 | Fonts | all text is readable in the standard game font; no missing-font boxes | untested |
+| C12 | `professions` query (examples/professions.oui) | one bar per profession with its icon, level / max matching the skill window, a gear or buff bonus shown as `level (+bonus) / max`; primary green, secondary blue | partial. Spencer, 18 Dec 2026: the Professions panel shows, and the mining tracker shows the bonus from gear; colours and a row-by-row match with the skill window not reported |
+| C10 | Fonts | all text is readable in the standard game font with its drop shadow; no missing-font boxes | partial. Spencer, 18 Dec 2026: text shadow renders correctly |
 | C11 | Textures | status bar fill is the standard bar texture, tick box and tick are the standard check box art, nothing is solid green (the client's "missing texture" colour) | untested |
 
 ### 5.3 Live updates in place
@@ -146,9 +176,9 @@ Status values: `untested`, `pass`, `fail`. Change them in place.
 | U4 | Fresh login where a tracked item is not cached | shows `Item <id>` first, then the real name without a reload | untested |
 | U5 | Enter combat with the panel visible | no errors, values keep showing or show `--`; never a wrong `0` | untested |
 | U6 | Loot several things quickly (many bag events) | one smooth update, no error spam, no frame-rate hitch | untested |
-| U7 | "Character sheet with my portrait, and gear and stats on separate tabs": switch tabs, `/reload` | portrait shows your character (not a question mark); only the chosen page shows; the tab is still chosen after `/reload` | untested |
-| U9 | "Bag counts for heavy mageweave bandage, superior healing potion and ice cold milk", then "My active buffs", in and out of combat | the right items (names as typed if not carried); every buff counts down, also in combat; lasting buffs show a full bar; no buff twice | untested |
-| U8 | "Mining tracker ... set the target amount with a slider": drag the slider, `/reload` | the label follows on release, every bar's maximum changes, the value survives `/reload`; no error from `SetThumbTexture` or `SetObeyStepOnDrag` | untested |
+| U7 | "Character sheet with my portrait, and gear and stats on separate tabs": switch tabs, `/reload` | portrait shows your character (not a question mark); only the chosen page shows; the tab is still chosen after `/reload` | partial. Spencer, 18 Dec 2026: the Character sheet panel shows after `/reload`; the CharacterPortrait, tab switching and the tab surviving `/reload` not confirmed |
+| U9 | "Bag counts for heavy mageweave bandage, superior healing potion and ice cold milk", then "My active buffs", in and out of combat | the right items (names as typed if not carried); every buff the game reports counts down; lasting buffs show a full bar; no buff twice; in combat no error, buffs the game hides keep showing and a recast restarts the countdown, for every buff seen out of combat once (section 0) | partial. Spencer, 18 Dec 2026: bag counts by item name work; buff icons show countdown timers; in-combat tracking not confirmed |
+| U8 | "Mining tracker ... set the target amount with a slider": drag the slider, `/reload` | the label follows on release, every bar's maximum changes, the value survives `/reload`; no error from `SetThumbTexture` or `SetObeyStepOnDrag` | partial. Spencer, 18 Dec 2026: the mining tracker works and shows gear bonuses; the slider and its value surviving `/reload` not confirmed |
 
 ### 5.3b Every query (generate a panel per row in Studio, deploy, `/reload`)
 
@@ -164,7 +194,7 @@ client's `/api` docs; those are the most likely to show empty or zero values.
 | Q5 | `durability` | "gear durability" | percentages as in the armour figure | untested |
 | Q6 | `equipment` (classic global: GetInventoryItemID, GetAverageItemLevel) | "my gear with item levels, coloured by quality" | every worn item, quality colours, average item level | untested |
 | Q7 | `currencies` | "my currencies" | as in the currency tab | untested |
-| Q8 | `auras` | "my buffs with time left" | buffs count down each second out of combat; in combat no error. Not yet on native timers: auras the client hides in combat read as missing or unknown | untested |
+| Q8 | `auras` | "my buffs with time left" | buff icons and Timers count down on the game's own aura timers; lasting buffs show a full bar; in combat no error, and buffs the game hides keep showing and counting down, recasts included, once each has been seen out of combat (section 0) | partial. Spencer, 18 Dec 2026: buff icons show countdown timers; in-combat tracking not confirmed |
 | Q9 | `cooldowns` + `Timer` | "cooldowns for Hammer of Justice and Lay on Hands" | Timer bars fill as the cooldown runs, time text counts down, "Ready" when done; in combat the bars and text keep counting and ready/on-cooldown colours stay right; `/framecraft status` shows "timers: N live, N run by the game" | Spencer, 18 Dec 2026: works in and out of combat after the userdata fix (library 2.1.0); before Timer every in-combat row read "Hidden" |
 | Q10 | `group` + `UnitBar` | "party frames with health and role" (in a party) | members listed, health bars move in and out of combat, dead members marked; status shows "unit bars: N live, N from hidden values" in combat | untested |
 | Q11 | `lockouts` (classic global: GetSavedInstanceInfo) | "raid lockouts" | as in the Raid Info window | untested |
@@ -183,7 +213,7 @@ client's `/api` docs; those are the most likely to show empty or zero values.
 | P3 | Log out to character select and back in | same position | untested |
 | P4 | `/framecraft lock`, try to drag, `/reload` | cannot drag; still locked after reload; tick boxes still clickable | untested |
 | P5 | `/framecraft hide`, `/reload`, `/framecraft show` | stays hidden across the reload, comes back on show | untested |
-| P6 | Tick two checklist items, `/reload` | both still ticked | untested |
+| P6 | Tick two checklist items, `/reload` | both still ticked | untested (tick boxes not confirmed in game yet) |
 | P7 | Tick items, quit the client, start again | still ticked (SavedVariables written on logout) | untested |
 | P8 | Deploy a panel whose content is taller (more checklist items) with the same id, `/reload` | top edge stays where it was; the window grows downward | untested |
 | P9 | `/framecraft reset` | window returns to the default position, unlocked, visible, ticks cleared | untested |
@@ -255,6 +285,13 @@ Used by those addons but only found on the wiki's generic widget pages (no per-f
 `C_Timer.After(0, fn)`, `Interface\Buttons\UI-CheckBox-Up`, `Interface\Buttons\UI-CheckBox-Check`,
 `Interface\MoneyFrame\UI-GoldIcon`.
 
+**Seen working in FrameCraft in game (Spencer, 18 Dec 2026):**
+the window border cut from `Interface\Tooltips\UI-Tooltip-Border` with the eight-number
+`SetTexCoord` and tinted gold with `SetVertexColor` (corners line up); the title divider;
+`FontString:SetShadowOffset` / `SetShadowColor`; the Cooldown countdown on buff icons (whether
+it came from `C_UnitAuras.GetAuraDuration` or the plain-times fallback was not checked); `C_Spell.GetSpellCooldownDuration` on Timer bars; `StatusBar` taking hidden
+health and mana values.
+
 **Unverified in client (no working call site found anywhere in this install, or behaviour we
 rely on that no page states):**
 
@@ -263,8 +300,6 @@ rely on that no page states):**
 | A template-less `CheckButton` receives `OnClick` for a left click | native_toolkit.lua | tick boxes do not react; the toolkit keeps the checked state itself, so the client's own toggle order does not matter |
 | `FontString:GetWrappedWidth` | measureText (only if the method exists) | falls back to `GetStringWidth` |
 | `"HIGHLIGHT"` draw layer texture on the tick box, `Interface\Buttons\UI-CheckBox-Highlight` | check widget | no hover glow, or a green square on hover |
-| Native look (Dec 2026): window border cut from `Interface\Tooltips\UI-Tooltip-Border` with the eight-number `SetTexCoord` and tinted with `SetVertexColor` (DandersFrames does the same on this client) | root windows | border pieces scrambled or missing; the window itself still works |
-| `FontString:SetShadowOffset` / `SetShadowColor` (BagSmith uses them) | every text | text without its drop shadow |
 | `CheckButton:SetNormalTexture` / `SetPushedTexture` without a template (Spy does this on this client) | check widget | no tick box art, or no pressed state |
 | Slider track from `Interface\Buttons\UI-SliderBar-Border` and `UI-SliderBar-Background` (AceGUI's slider) | slider widget | plain track or a green bar behind the thumb |
 | `Interface\MoneyFrame\UI-SilverIcon`, `UI-CopperIcon`, `Interface\Icons\INV_Misc_Bag_08` | icon allowlist (not used by any P0 component) | green square for that icon name |

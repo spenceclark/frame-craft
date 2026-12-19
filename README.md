@@ -72,12 +72,29 @@ Verified by tests and by hand on 18 Dec 2026:
 - The packaged addon, loaded in `.toc` order under WoW API stubs on Lua 5.1, draws the bundled
   example and survives a deploy, a redeploy and a rollback.
 
+Confirmed by Spencer in the Forever client on 18 Dec 2026 (details and the full checklist in
+[docs/forever-testing.md](docs/forever-testing.md)):
+
+- Panels deployed from Studio show after `/reload`: Professions, Character sheet, Bag counts and
+  Buffs.
+- The WoW-style window look renders correctly: the tooltip border's corners line up, it is tinted
+  gold while unlocked, the title has its divider, and text has the game's drop shadow.
+- Bag counts by item name work.
+- Buff icons show their countdown timers.
+- The mining tracker works and shows the skill bonus from gear.
+- Weapon skills, spell cooldown Timers (in and out of combat) and health and mana bars, which the
+  game hands over as hidden values, also work.
+
 Not verified yet:
 
-- **Nothing has been run in the real game client.** The addon is installed and the checklist for
-  the first in-game run is in [docs/forever-testing.md](docs/forever-testing.md). Frame looks,
-  texture paths and API behaviour in Forever are unproven until that run.
+- In game: sliders (dragging, and whether the value survives `/reload`), tick boxes, the
+  CharacterPortrait, and in-combat buff tracking in its restored form. Most rows of the in-game
+  checklist, including drag, lock and saved positions, are still untested.
 - No demo video or release tag yet.
+
+In combat the game hides many buffs from addons. FrameCraft keeps tracking them: it remembers each
+buff and counts recasts from your own casts. The one condition is that a buff must have been seen
+out of combat once.
 
 ## OpenUI Lang conformance
 
@@ -309,7 +326,9 @@ There is no Lua binary to install. Tests run real PUC Lua through `lupa`
 
 ## Known problems
 
-- The in-game run has not happened, so the native toolkit is untested against the real client.
+- Much of the native toolkit is still unchecked in the real client: sliders, tick boxes, the
+  character portrait, dragging and locking. See [docs/forever-testing.md](docs/forever-testing.md).
+- In-combat buff tracking only knows a buff that has been seen out of combat at least once.
 - A required prop that fails validation on the root component leaves nothing to render (this is
   the OpenUI rule). A panel title over 80 characters does this.
 - The first deployment cannot be rolled back, because there is no earlier Studio deployment.

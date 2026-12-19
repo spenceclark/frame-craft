@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- The CSS border slices out one casting for each corner. -->
+  <defs>
+    <linearGradient id="gold" x2=".65" y2=".65">
+      <stop stop-color="#ffe8a6"/>
+      <stop offset=".14" stop-color="#c18a39"/>
+      <stop offset=".25" stop-color="#7b4b20"/>
+      <stop offset=".37" stop-color="#ffcf74"/>
+      <stop offset=".5" stop-color="#8a5824"/>
+      <stop offset=".72" stop-color="#d39d51"/>
+      <stop offset="1" stop-color="#5d3e20"/>
+    </linearGradient>
+    <g id="corner">
+      <path d="M1 31V4L4 1H31L21 5H15L5 15V21Z" fill="url(#gold)" stroke="#221809" stroke-width="1.5"/>
+      <path d="M2 27V4L4 2H27M4 17L17 4" fill="none" stroke="#f3d994" stroke-width=".9"/>
+      <path d="m8 2 6 6-6 6-6-6Z" stroke="#302111" fill="url(#gold)"/>
+      <path fill="#3e2817" d="m8 5 3 3-3 3-3-3Z"/>
+      <path fill="#ffde8a" d="m8 5 2.5 2.5L8 9 5.5 7.5Z"/>
+    </g>
+  </defs>
+  <use href="#corner"/>
+  <use href="#corner" transform="translate(80 0) scale(-1 1)"/>
+  <use href="#corner" transform="translate(0 80) scale(1 -1)"/>
+  <use href="#corner" transform="translate(80 80) scale(-1 -1)"/>
+</svg>

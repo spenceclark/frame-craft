@@ -544,6 +544,10 @@ EVAL.ref = function(ctx, node, path)
     if stmt.pending then ctx.unstable = ctx.unstable + 1 end
     local kind = stmt.kind
     if kind == "mutation" then
+        -- An interactive host ran it (OpenUI.mount): its latest { status, data, error }.
+        local runs = ctx.mutationStates
+        local stored = runs and runs[name]
+        if stored ~= nil then return stored end
         return { status = MUTATION_IDLE, data = NULL, error = NULL }
     end
     if ctx.defaultsMode > 0 and kind == "query" then return NULL end
@@ -1563,9 +1567,47 @@ local function checkQueries(ctx, stmts, order, result)
     end
 end
 
+-- Interactive sessions (OpenUI.mount, docs/contracts.md section 4): once the stream has ended,
+-- lists every Mutation statement, and every Query statement when the library has no `tools`
+-- catalog (checkQueries lists them otherwise), with the tool name and the arguments evaluated with
+-- the current state. Nothing is checked here: the host's tool map decides at run time whether a
+-- tool exists, and a missing one fails the run (language.md section 6.4), not the parse.
+local function listHostTools(ctx, stmts, order, result, listQueries)
+    local queries, mutations = result.queries or {}, {}
+    result.queries, result.mutations = queries, mutations
+    if not ctx.final then return end
+    ctx.quiet = ctx.quiet + 1
+    for i = 1, #order do
+        local stmt = stmts[order[i]]
+        local kind = stmt and not stmt.pending and stmt.kind
+        if kind == "mutation" or (kind == "query" and listQueries) then
+            local args = stmt.ast.args or {}
+            ctx.stmt = stmt
+            local tool = args[1] and evalData(ctx, args[1], stmt.name .. "~1") or NULL
+            local values = args[2] and evalData(ctx, args[2], stmt.name .. "~2") or NULL
+            local refresh = NULL
+            if kind == "query" and args[4] then refresh = evalData(ctx, args[4], stmt.name .. "~4") end
+            ctx.stmt = nil
+            if values == NULL then values = {} end
+            if type(tool) == "string" and isObject(values) and not isArray(values) then
+                local entry = { statementId = stmt.name, tool = tool, args = values }
+                if kind == "query" then
+                    entry.refreshSeconds = type(refresh) == "number" and refresh or nil
+                    queries[#queries + 1] = entry
+                else
+                    mutations[#mutations + 1] = entry
+                end
+            end
+        end
+    end
+    ctx.quiet = ctx.quiet - 1
+end
+
 -- input: library, stmts (name -> statement), order (names, first occurrence order), final,
 -- limits, functions, userState, text, incomplete, hasText, invalid (list of dropped statements),
--- queryResults (statement name -> result value; only when the host runs queries).
+-- queryResults (statement name -> result value; only when the host runs queries), hostTools
+-- (the host runs queries and mutations: OpenUI.mount) and mutationStates (statement name ->
+-- { status, data, error }).
 function Eval.run(input)
     local lib = input.library or {}
     local limits = input.limits or DEFAULT_LIMITS
@@ -1594,6 +1636,7 @@ function Eval.run(input)
         defaultsMode = 0,
         defaultTainted = false,
         queryResults = input.queryResults,
+        mutationStates = input.mutationStates,
         nodeCount = 0,
         compDepth = 0,
         evalDepth = 0,
@@ -1660,12 +1703,15 @@ function Eval.run(input)
     end
 
     -- Unsupported features are parsed and reported, never run (language.md section 10). Queries
-    -- are supported when the library declares tools (checkQueries).
+    -- are supported when the library declares tools (checkQueries), and queries and mutations both
+    -- when an interactive host runs them (OpenUI.mount).
     local unsupported = result.unsupported
-    local queriesSupported = type(lib.tools) == "table"
+    local hostTools = input.hostTools and true or false
+    local queriesSupported = hostTools or type(lib.tools) == "table"
     for i = 1, #order do
         local stmt = stmts[order[i]]
-        if stmt and (stmt.kind == "mutation" or stmt.kind == "query" and not queriesSupported) then
+        if stmt and ((stmt.kind == "mutation" and not hostTools)
+            or (stmt.kind == "query" and not queriesSupported)) then
             unsupported[#unsupported + 1] = {
                 feature = stmt.kind,
                 statementId = stmt.name,
@@ -1778,6 +1824,7 @@ function Eval.run(input)
     end
 
     if type(lib.tools) == "table" then checkQueries(ctx, stmts, order, result) end
+    if hostTools then listHostTools(ctx, stmts, order, result, type(lib.tools) ~= "table") end
 
     result.root = root
     result.nodeCount = root and countNodes(root, 0) or 0

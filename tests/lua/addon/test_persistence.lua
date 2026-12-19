@@ -223,7 +223,7 @@ end)
 T.test("reset forgets everything", function()
     load({ schemaVersion = 1, seq = 9, panels = { a = { locked = true, state = { k = true } } } })
     local db = P.reset()
-    T.eq(db, { schemaVersion = 1, seq = 1, panels = {} })
+    T.eq(db, { schemaVersion = 1, seq = 1, panels = {}, auraLengths = {} })
     T.ok(FrameCraftDB == db)
     T.ok(P.db() == db)
 end)
@@ -233,4 +233,12 @@ T.test("db() notices when the saved variable was replaced behind its back", func
     FrameCraftDB = { schemaVersion = 1, panels = { swapped = { locked = true } } }
     T.eq(P.db().panels.swapped.locked, true)
     T.ok(FrameCraftDB == P.db())
+end)
+
+T.test("learned buff lengths are kept and cleaned", function()
+    local db = load({ schemaVersion = 1, seq = 1, panels = {}, auraLengths = {
+        ["Seal of Fury"] = 30, ["Righteous Fury"] = 1800, [""] = 5, bad = "x", huge = 1e9, [7] = 4 } })
+    T.eq(db.auraLengths, { ["Seal of Fury"] = 30, ["Righteous Fury"] = 1800 })
+    T.ok(P.auraLengths() == db.auraLengths)
+    T.eq(load({ schemaVersion = 1, seq = 1, panels = {} }).auraLengths, {})
 end)

@@ -255,3 +255,73 @@ T.test("the auras query gives each row a timer key", function()
     T.eq(d:query("auras", {}).rows[1].timer, "aura:player:19838", "the key stays in combat")
     d:destroy()
 end)
+
+T.test("auras the game hides in combat keep their rows and count down from what was seen", function()
+    local toolkit, root, errors = setup()
+    local list = W.game.auras.player.HELPFUL
+    list[#list + 1] = { name = "Seal of Fury", id = 20164, icon = 135924, duration = 30, expires = 24,
+        combatHidden = true }
+    list[#list + 1] = { name = "Righteous Fury", id = 25780, icon = 135962, duration = 1800, expires = 1400,
+        combatHidden = true }
+    local d = Addon.NativeData.new({})
+    local function names()
+        local out = {}
+        for _, row in ipairs(d:query("auras", {}).rows) do out[#out + 1] = row.name end
+        return table.concat(out, ",")
+    end
+    T.eq(names(), "Blessing of Might,Devotion Aura,Seal of Fury,Righteous Fury")
+    W.combat = true
+    T.eq(names(), "Blessing of Might,Devotion Aura,Seal of Fury,Righteous Fury", "still there in combat")
+    local seal = Timers.read("aura:player:20164")
+    T.eq({ seal.status, seal.remaining, seal.total }, { "running", 24, 30 })
+    local widget = toolkit:create(root, "icon", "i#icon")
+    toolkit:setProps(widget, { texture = 135924, timer = "aura:player:20164" })
+    T.eq(widget.timerStatus, "plain", "the icon counts down from the remembered expiry")
+    -- Past its known expiry a hidden aura is dropped; out of combat a nil read is the truth.
+    W.advance(30)
+    T.eq(names(), "Blessing of Might,Devotion Aura,Righteous Fury")
+    W.combat = false
+    table.remove(list)   -- Righteous Fury really ends
+    T.eq(names(), "Blessing of Might,Devotion Aura,Seal of Fury")
+    T.eq(errors, {})
+end)
+
+T.test("a buff first cast during a fight is counted from the cast, with the length seen before", function()
+    local toolkit, root, errors = setup()
+    W.game.spells["Seal of Fury"] = { id = 20164, icon = 135924, start = 0, duration = 0 }
+    W.game.spells["Blessing of Kings"] = { id = 20217, icon = 135995, start = 0, duration = 0 }
+    local list = W.game.auras.player.HELPFUL
+    local d = Addon.NativeData.new({})
+    local function names()
+        local out = {}
+        for _, row in ipairs(d:query("auras", {}).rows) do out[#out + 1] = row.name end
+        return table.concat(out, ",")
+    end
+    -- Seen once out of combat: its length (30 s) is learned. Then it runs out.
+    list[#list + 1] = { name = "Seal of Fury", id = 20164, instance = 901, icon = 135924, duration = 30,
+        expires = 10, combatHidden = true }
+    names()
+    table.remove(list)
+    T.eq(names(), "Blessing of Might,Devotion Aura")
+    -- In combat it is cast again; the game hides the new aura.
+    W.combat = true
+    list[#list + 1] = { name = "Seal of Fury", id = 20164, instance = 902, icon = 135924, duration = 30,
+        expires = 30, combatHidden = true }
+    W.fire("UNIT_SPELLCAST_SENT", "player", "", "guid-1", 20164)
+    W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid-1", 20164)
+    local rows = d:query("auras", {}).rows
+    T.eq({ rows[3].name, rows[3].icon, rows[3].timer, rows[3].remainingSeconds }, { "Seal of Fury", 135924,
+        "cast:20164", 30 })
+    local widget = toolkit:create(root, "icon", "i#icon")
+    toolkit:setProps(widget, { texture = 135924, timer = "cast:20164" })
+    T.eq(widget.timerStatus, "plain")
+    -- A spell never seen as a buff, or cast on someone else, adds nothing.
+    W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid-2", 20217)
+    W.fire("UNIT_SPELLCAST_SENT", "player", "Amy Smith", "guid-3", 20164)
+    W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid-3", 20164)
+    T.eq(names(), "Blessing of Might,Devotion Aura,Seal of Fury")
+    W.advance(31)
+    T.eq(names(), "Blessing of Might,Devotion Aura", "ends when its length is up")
+    T.eq(Timers.read("cast:20164").status, "unknown")
+    T.eq(errors, {})
+end)

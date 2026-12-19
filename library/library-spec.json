@@ -793,7 +793,7 @@
     },
     {
       "name": "professions",
-      "description": "The professions the character has trained, primary first: name, icon, skill level and the current maximum. kind is primary or secondary (first aid, cooking, fishing).",
+      "description": "The professions the character has trained, primary first: name, icon, skill level and the current maximum. bonus is extra skill from gear or buffs (such as +4 mining from an item), not included in level; the game shows it as 227 (+4) / 300, so show it the same way when it is above 0. kind is primary or secondary (first aid, cooking, fishing).",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -819,6 +819,9 @@
                 "level": {
                   "type": "number"
                 },
+                "bonus": {
+                  "type": "number"
+                },
                 "max": {
                   "type": "number"
                 },
@@ -830,6 +833,7 @@
                 "name",
                 "icon",
                 "level",
+                "bonus",
                 "max",
                 "kind"
               ]

@@ -2,9 +2,10 @@
 
 `lua/openui` is a pure Lua implementation of OpenUI Lang 1.0: tokenizer, parser, streaming session,
 validation against a component library, and an evaluator for expressions, built-ins, state defaults
-and action plans. It is a **level 1** client in the terms of the upstream fixture suite (parse,
-evaluate, report). It does not run actions, queries, mutations or form input, so it does not claim
-level 2, and it does not claim full conformance with the specification.
+and action plans, plus `OpenUI.mount` (`lua/openui/interact.lua`), which runs action plans, the
+host's tools for queries and mutations, and form state. It passes **level 1 and level 2** of the
+upstream fixture suite: every program check and every interaction check, on Lua 5.1, 5.3 and 5.4.
+It does not claim full conformance with the specification; the gaps are listed below.
 
 ## Pinned specification
 
@@ -37,6 +38,19 @@ with a reason. Each case runs on real PUC Lua 5.1, 5.3 and 5.4 (through `framecr
 - `errorObjects`: each listed object must match one reported error on the keys it lists.
 - `*-roundtrip-*`: `OpenUI.serialize`, parsed again, same `root`.
 - `validation.json`: `OpenUI.validateRules(rules, value)`.
+- `interactions.json` (level 2): the program is streamed into a session, mounted with
+  `OpenUI.mount`, finished, and the interactions are replayed. The runner only plays the test
+  renderers of the fixture README: `Button` runs its `action` prop with `mount:run`, `Input` writes
+  its bound `$variable` with `mount:setState` or, when unbound, a field
+  `{ value, componentType = "input" }` with `mount:setField` under its nearest `Form`. Tools are
+  Lua functions that record their calls and return the fixture's result; tool steps before the
+  first user step are set before mounting. Comparison follows the reference runner
+  (`packages/react-lang/src/__tests__/conformance.interactions.test.tsx` at the pinned commit):
+  each expected event on the keys it lists, deep equal, `null` meaning absent or null; state key by
+  key; tool calls in order with consecutive identical calls counted once. The canonical summary of
+  the mounted program, taken after its queries ran and before the first user step, must also match
+  `expected.json`. Running plans, events,
+  form state, queries and mutations happens in the runtime, not in the runner.
 - The runner supplies the implementation of the fixture library's custom function `@Upper`.
 - Fixture text is read with CRLF turned back into LF. A Windows checkout with `core.autocrlf`
   rewrites the files, and a multi-line string literal would otherwise change its value.
@@ -44,9 +58,9 @@ with a reason. Each case runs on real PUC Lua 5.1, 5.3 and 5.4 (through `framecr
 ## Results
 
 Taken from `uv run --no-sync pytest tests/lua/openui tests/python/conformance -o addopts="" -v`
-on 2026-12-18: **549 passed, 36 skipped, 0 failed, 0 expected failures.** Of these,
-`tests/python/conformance` alone is 180 passed (177 fixture checks and 3 checks of the runner's own
-lists) and 36 skipped, and `tests/lua/openui` is 369 passed.
+on 2026-12-18: **622 passed, 0 skipped, 0 failed, 0 expected failures.** Of these,
+`tests/python/conformance` alone is 217 passed (177 level 1 checks, 36 level 2 checks and 4 checks
+of the runner's own lists), and `tests/lua/openui` is 405 passed.
 
 Level 1 (program check, every case):
 
@@ -62,20 +76,19 @@ Level 1 (program check, every case):
 | errors | 12 | 12 passed | 12 passed | 12 passed | 0 | 0 |
 | **Total** | **59** | **59 passed** | **59 passed** | **59 passed** | **0** | **0** |
 
-Level 2 (`interactions.json`, 12 cases): **not run, 12 skipped on each Lua version.**
+Level 2 (`interactions.json`, 12 cases):
 
-| Area | Cases with interactions | Result |
-|---|---|---|
-| state | 3 (`002-binding-two-way`, `003-form-scope`, `004-form-page-level`) | skipped |
-| actions | 9 (`001`, `002`, `003`, `004`, `006`, `007`, `008`, `009`, `010`) | skipped |
+| Area | Cases with interactions | Lua 5.1 | Lua 5.3 | Lua 5.4 | Skipped |
+|---|---|---|---|---|---|
+| state | 3 (`002-binding-two-way`, `003-form-scope`, `004-form-page-level`) | 3 passed | 3 passed | 3 passed | 0 |
+| actions | 9 (`001`, `002`, `003`, `004`, `006`, `007`, `008`, `009`, `010`) | 9 passed | 9 passed | 9 passed | 0 |
+| **Total** | **12** | **12 passed** | **12 passed** | **12 passed** | **0** |
 
-Each of these 12 cases still passes its level 1 check (it is counted in the first table). The 12
-ids and the reason for each are listed in `tests/python/conformance/known_gaps.py`
-(`INTERACTIONS_SKIP`). The runner fails when that list and the fixture folders disagree. Level 2
-was not attempted: it needs action execution, a tool runner and form state, which this runtime
-does not have.
+`tests/python/conformance/known_gaps.py` (`INTERACTIONS_SKIP`) is empty, and
+`test_every_interaction_case_runs` fails if a level 2 case is skipped again, so this table cannot
+go stale silently.
 
-The runtime's own tests (`tests/lua/openui`, 123 tests, each on three Lua versions): 369 passed.
+The runtime's own tests (`tests/lua/openui`, 135 tests, each on three Lua versions): 405 passed.
 
 | File | Tests | What it covers |
 |---|---|---|
@@ -83,28 +96,40 @@ The runtime's own tests (`tests/lua/openui`, 123 tests, each on three Lua versio
 | `test_runtime.lua` | 47 | API and result shape, entry resolution, every validation code and its recovery, diagnostics, limits, hostile input |
 | `test_streaming.lua` | 35 | every two-chunk split, one byte per chunk and random partitions equal the batch parse; path stability; pending-tail rules; `onUpdate` |
 | `test_library.lua` | 5 | the generated FrameCraft library and the spec example |
+| `test_interact.lua` | 12 | `OpenUI.mount`: `@Set` order, `@Reset` to defaults, plain action lists, mutation status/data/error, `tool-not-found` and `tool-error`, query re-runs on changed arguments and `@Run`, chained queries, custom action params, form and page form state, event snapshots, host handler failures |
 
 ## Not supported
 
-- **Level 2 behaviour.** Nothing is executed: no action plan runs, no event is sent, no `@Set` or
-  `@Reset` changes state, no form state or input is tracked. Action props evaluate to the
-  serializable `Action` plan of language.md section 6.3 and the host decides what to do with it.
-- **Mutations.** `Mutation(...)` statements are parsed and classified, and never run. A reference
-  to a mutation reads `{ status = "idle", data = null, error = null }`. No `@Run`.
-- **Queries, partly (FrameCraft extension).** With a library that has no `tools` (the conformance
-  library), `Query(...)` is parsed, never run, a reference reads its declared default (third
-  argument), and the statement is listed in `result.unsupported`, as before. With a library that
-  declares `tools` (FrameCraft's own), the runtime checks each query (`tool-not-found`, argument
-  checks) and lists it in `result.queries`; the host runs it and hands the result back with
-  `session:setQueryResult` (`docs/contracts.md` sections 4 and 5.2). The runtime itself fetches
-  nothing: no `__openui_*` fetch-state keys, no `query-cycle` detection (queries run in parallel
-  and a query whose arguments read another query's result is re-run when its arguments change).
-  The level 2 query fixtures stay skipped: the conformance harness has no tool runner.
-- Error codes tied to running tools and renderers are never reported: `query-cycle`, `tool-error`,
-  `mcp-error` and `render-error`. `tool-not-found` is reported only with a library that has `tools`.
+- **Level 2 needs a mount.** A plain session (`OpenUI.new`, `OpenUI.parse`) still runs nothing:
+  action props evaluate to the serializable `Action` plan of language.md section 6.3, mutations
+  read `{ status = "idle", data = null, error = null }`, and queries and mutations are listed in
+  `result.unsupported` (queries only when the library has no `tools`). `OpenUI.mount(session, host)`
+  adds the level 2 behaviour; the host supplies the tools and receives the events
+  (`docs/contracts.md` section 4). The level 2 runner also checks that the mounted program, after
+  its queries ran and before any interaction, still matches `expected.json` for each of the 12
+  cases.
+- **Tools are synchronous.** A tool is a Lua function that returns its result or raises. A mutation
+  is therefore never seen in the `loading` state from outside, and "a result for stale arguments is
+  discarded" cannot happen. A host with asynchronous data hands results back later with
+  `session:setQueryResult` instead of using the mount's query runner.
+- **Query scheduling, partly.** A query runs when the mount starts (after the stream has finished)
+  and again when its evaluated tool name or arguments change, including when another query's result
+  changes them (up to 16 passes per change). It does not wait for the queries it reads: until they
+  have a result it runs once with their defaults. No `query-cycle` detection, no `__openui_*`
+  fetch-state keys, and `refreshSeconds` is listed but not timed (the host owns timers).
+- **Errors from running tools** (`tool-not-found`, `tool-error`, and `runtime-error` for a failing
+  event handler) are kept on the mount (`mount:getErrors()`, `host.onError`), not added to
+  `result.errors`. `query-cycle`, `mcp-error` and `render-error` are never reported. At parse time,
+  `tool-not-found` is reported only with a library that has `tools`.
+- **No default actions.** A component with no action prop does nothing on `mount:run`. The
+  reference library's button sends its label; that is a component choice and is left to the host.
+- **Form validation on submit.** `OpenUI.validateRules` checks a value, but the mount does not
+  block an event when a field fails its rules ("a form submits only when every field passes"):
+  the host's form component decides.
 - Reactive re-evaluation. A result is a snapshot for the current state. The host changes state with
-  `session:setState(name, value)` and reads the result again. Scanning and parsing are incremental;
-  evaluation runs over the whole tree each time the parse state changed and a result is read.
+  `session:setState(name, value)` (or `mount:setState`) and reads the result again. Scanning and
+  parsing are incremental; evaluation runs over the whole tree each time the parse state changed and
+  a result is read.
 - `OpenUI.Regex` (used by the `pattern` validation rule) has no backreferences, lookbehind, named
   groups, flags or Unicode property classes. An unsupported or too costly pattern is reported as
   "cannot decide" and does not block the field.
@@ -127,6 +152,11 @@ The runtime's own tests (`tests/lua/openui`, 123 tests, each on three Lua versio
 - A required prop that ends up null because a reference is unresolved is reported as
   `null-required` when the stream ends, not while it is still streaming.
 - A list with more items than `maxItems` is cut to `maxItems` and reported as `type-mismatch`.
+- Level 2: each action of a plan is read again from the latest tree just before it runs, so a
+  `@Set` value, a mutation's arguments and the form state see what the earlier actions wrote. A
+  bound input writes only its `$variable`, not a form field (as in the reference runner). Outside
+  a form, an event's `formState` holds every `$variable` of the store plus the page-level fields.
+  A failed mutation's `error` is the text `"<code>: <message>"`.
 - Statements read by a state default, a query or a mutation count as reachable (not orphans).
 - `OpenUI.serialize` always names the entry `root`.
 
@@ -146,13 +176,15 @@ any fixture.
 | `formats` hook | `library.formats[name](value) -> boolean` validates a string prop whose schema has `format = name`. Unknown formats pass. FrameCraft registers `color`. |
 | Schema extras | `minLength`, `minItems` and `required` object keys from the registry are checked like `maxLength` and `maxItems` (`type-mismatch`). |
 | `result.finished`, `fatal`, `nodeCount`, `unsupported` | Result fields of `docs/contracts.md` section 4, plus the list of query and mutation statements. |
-| `session:setState`, `opts.state` | Host-written state values. They win over declared defaults. |
+| `session:setState`, `opts.state` | Host-written state values. They win over declared defaults. A nil value restores the default. |
+| `OpenUI.mount`, `session:setInteractive`, `session:setMutationState`, `result.mutations` | Level 2 runner and the session hooks it uses (`docs/contracts.md` section 4). |
 | `OpenUI.merge`, `serialize`, `validateRules`, `Regex`, `isNode`, `isAction`, `isBinding`, `isObject` | Helpers for edit mode, round trips, form rules and value inspection. |
 | Scan throttle | A pending statement larger than 4096 bytes is read again only after it grew by 1/16. The display can lag by that much inside one huge statement. `finish()` always reads everything, so the final result is exact. |
 
 ## Known gaps
 
-- The 12 level 2 checks above.
+- No fixture covers the level 2 gaps listed under "Not supported" (asynchronous tools, query
+  waiting and cycles, refresh timers, validation blocking a submit).
 - No fixture covers the limits, `node.path`, or the choices listed above. They are covered only by
   the tests in `tests/lua/openui`.
 - A required prop of the root component that fails validation (for example a title longer than its

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#fdb738"/>
+      <stop offset=".28" stop-color="#fff5bb"/>
+      <stop offset=".56" stop-color="#ffc855"/>
+      <stop offset=".8" stop-color="#a45010"/>
+      <stop offset="1" stop-color="#ffda86"/>
+    </linearGradient>
+    <radialGradient id="iris" cx=".35" cy=".75" r=".78">
+      <stop stop-color="#cafaff"/>
+      <stop offset=".25" stop-color="#23daff"/>
+      <stop offset=".62" stop-color="#1376e5"/>
+      <stop offset="1" stop-color="#001134"/>
+    </radialGradient>
+  </defs>
+  <path fill="#071323" stroke="#050c18" stroke-width="2" d="M1 24Q24 0 47 24 24 48 1 24Z"/>
+  <path fill="url(#brass)" stroke="#5f3412" stroke-width=".6" d="m24 3 3 7-3 3-3-3ZM11 8l7 4-3 2Zm26 0-7 4 3 2ZM24 45l-3-7 3-3 3 3Z"/>
+  <path fill="url(#brass)" fill-rule="evenodd" d="M0 23C7 23 12 12 24 12S41 23 48 23C40 26 37 36 24 36S8 26 0 23Zm7 1Q24 7 41 24 24 41 7 24Z"/>
+  <circle cx="24" cy="24" r="9" stroke="url(#brass)" stroke-width="2" fill="url(#iris)"/>
+  <path fill="#041433" d="m24 17 3 7-3 7-3-7Z"/>
+  <circle cx="26.5" cy="21" r="2.2" fill="white"/>
+</svg>

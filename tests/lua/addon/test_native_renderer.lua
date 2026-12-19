@@ -287,10 +287,10 @@ T.test("every query of the catalog reads the stubbed client without errors", fun
         { itemId = 7912, name = "Item 7912", icon = 135240, count = 0 },
     })
     T.eq(data:query("professions", {}).rows, {
-        { name = "Blacksmithing", icon = 136241, level = 198, max = 225, kind = "primary" },
-        { name = "Mining", icon = 136248, level = 227, max = 300, kind = "primary" },
-        { name = "First Aid", icon = 135966, level = 270, max = 300, kind = "secondary" },
-        { name = "Cooking", icon = 133971, level = 6, max = 75, kind = "secondary" },
+        { name = "Blacksmithing", icon = 136241, level = 198, bonus = 0, max = 225, kind = "primary" },
+        { name = "Mining", icon = 136248, level = 227, bonus = 4, max = 300, kind = "primary" },
+        { name = "First Aid", icon = 135966, level = 270, bonus = 0, max = 300, kind = "secondary" },
+        { name = "Cooking", icon = 133971, level = 6, bonus = 0, max = 75, kind = "secondary" },
     })
     local reps = data:query("reputations", {})
     T.eq(reps.watched, "Stormwind")

@@ -236,7 +236,7 @@ Source: Spencer's FatCooldowns notes, dated 18 December 2026; statuses are repor
 - Reuse native font fallback, texture/atlas checks, stable top anchors, frame reset and debounced layout.
 - Prefer game events for ordinary data (money, inventory, skill changes); confirm exact event/API names against Interface 16001. Use a shared bounded ticker only where necessary.
 - The game loads deployed source on player-initiated reload. No generated secure actions or runtime-changing protected frame attributes. Keep combat-sensitive UI changes out of MVP.
-- Do not implement combat-state reconstruction, hidden aura inference, or attempts to work around protected gameplay APIs in the public component library.
+- Buffs the client hides in combat (decided 18 Dec 2026, to match how the game behaves): the `auras` query may keep an aura it read before combat, with its name, icon and instance id, until its known expiry passes, and may count a buff the player casts during a fight from their own `UNIT_SPELLCAST_SUCCEEDED`, using the length the game showed for that buff out of combat (saved in `FrameCraftDB.auraLengths`). Only the player's own casts and values the client showed in plain form are used; nothing reads protected state or works around protected gameplay APIs. Contract: `docs/contracts.md` section 5.2.
 - Use BugSack or an equivalent addon error collector for live testing. Debug logs should be bounded and metadata-only.
 - Browser mocks do not validate combat restrictions, taint, API availability or actual native texture behaviour. Verify these in the Forever client.
 

@@ -75,8 +75,8 @@ export class DomSurface {
         content.className = "fc-content";
         el.append(bar, content);
         const position = this.positions.get(panelId) ?? { left: 24, top: 24 };
-        el.style.left = px(position.left);
-        el.style.top = px(position.top);
+        el.style.setProperty("--panel-x", px(position.left));
+        el.style.setProperty("--panel-y", px(position.top));
         this.makeDraggable(el, bar, panelId);
         this.stage.appendChild(el);
         this.roots.set(id, { el, title, content, panelId });
@@ -92,8 +92,8 @@ export class DomSurface {
     setRootSize(id, width, height) {
         const root = this.roots.get(id);
         if (!root) return;
-        root.content.style.width = px(width);
-        root.content.style.height = px(height);
+        root.el.style.setProperty("--panel-width", px(width));
+        root.el.style.setProperty("--panel-height", px(height));
         root.el.style.display = "";
     }
 
@@ -116,15 +116,12 @@ export class DomSurface {
             const startY = down.clientY - el.offsetTop;
             handle.setPointerCapture(down.pointerId);
             const move = (/** @type {PointerEvent} */ e) => {
-                const maxLeft = Math.max(0, this.stage.clientWidth - el.offsetWidth);
-                const maxTop = Math.max(0, this.stage.clientHeight - el.offsetHeight);
-                const left = Math.min(Math.max(0, e.clientX - startX), maxLeft);
-                const top = Math.min(Math.max(0, e.clientY - startY), maxTop);
-                el.style.left = px(left);
-                el.style.top = px(top);
-                this.positions.set(panelId, { left, top });
+                el.style.setProperty("--panel-x", px(e.clientX - startX));
+                el.style.setProperty("--panel-y", px(e.clientY - startY));
             };
             const up = () => {
+                // Remember the visible position even if dragged past the edge.
+                this.positions.set(panelId, { left: el.offsetLeft, top: el.offsetTop });
                 handle.removeEventListener("pointermove", move);
                 handle.removeEventListener("pointerup", up);
                 handle.removeEventListener("pointercancel", up);

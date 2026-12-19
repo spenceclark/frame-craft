@@ -241,6 +241,8 @@ local function evaluate(self)
         hasText = Lexer.hasContent(self.text),
         invalid = self.invalid,
         queryResults = self.queryResults,
+        hostTools = self.interactive,
+        mutationStates = self.mutationStates,
     }
     local ok, result = pcall(Eval.run, input)
     local dataOverflow = false
@@ -336,7 +338,10 @@ function OpenUI.new(opts)
         userState = userState,
         -- Extension: the host runs queries (Session:setQueryResult). nil keeps queries on their
         -- defaults, exactly as language.md section 10 allows.
-        queryResults = opts.queries and {} or nil,
+        queryResults = (opts.queries or opts.interactive) and {} or nil,
+        -- Extension: the host runs actions, queries and mutations (OpenUI.mount).
+        interactive = opts.interactive and true or false,
+        mutationStates = opts.interactive and {} or nil,
         disposed = false,
     }, Session)
     resetStream(self)
@@ -383,6 +388,7 @@ function Session:getSource()
 end
 
 -- Extension: a value the user (or the host's persisted state) wrote. Wins over the declared default.
+-- A nil value forgets it, so the declared default (null if none) applies again: @Reset.
 function Session:setState(name, value)
     if self.disposed or type(name) ~= "string" then return self end
     local before = self.revision
@@ -404,6 +410,32 @@ function Session:setQueryResult(name, value)
     return self
 end
 
+-- Extension: the host runs actions, queries and mutations (OpenUI.mount). From the next result on,
+-- result.queries and result.mutations list every Query and Mutation statement with its evaluated
+-- arguments, and neither is reported as unsupported.
+function Session:setInteractive()
+    if self.disposed or self.interactive then return self end
+    local before = self.revision
+    self.interactive = true
+    self.queryResults = self.queryResults or {}
+    self.mutationStates = {}
+    self.revision = self.revision + 1
+    refresh(self, before)
+    return self
+end
+
+-- Extension (interactive sessions): the latest run of mutation statement `name` as
+-- { status = "idle" | "loading" | "success" | "error", data = value, error = value }. References to
+-- the mutation read it from the next result on. A nil value returns it to idle.
+function Session:setMutationState(name, value)
+    if self.disposed or type(name) ~= "string" or not self.mutationStates then return self end
+    local before = self.revision
+    self.mutationStates[name] = value
+    self.revision = self.revision + 1
+    refresh(self, before)
+    return self
+end
+
 function Session:dispose()
     self.disposed = true
     self.onUpdate = nil
@@ -412,6 +444,7 @@ function Session:dispose()
     self.stmts, self.order, self.pending, self.invalid = {}, {}, nil, {}
     self.userState = {}
     if self.queryResults then self.queryResults = {} end
+    if self.mutationStates then self.mutationStates = {} end
 end
 
 -- Batch parse: new + append + finish. opts: limits, functions, state.

@@ -1,7 +1,8 @@
 """OpenUI Lang 1.0 conformance: every upstream fixture, on every Lua version.
 
-One pytest case per fixture folder per Lua version for the level 1 (program) check, plus one
-explicitly skipped case per ``interactions.json`` (level 2). See ``known_gaps.py``.
+One pytest case per fixture folder per Lua version for the level 1 (program) check, plus one case
+per ``interactions.json`` per Lua version for the level 2 (interaction) check. See ``known_gaps.py``
+for anything that does not have to pass.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from conformance_support import (
     Case,
     compare,
     compare_error_objects,
+    compare_interactions,
     discover,
     runtime,
 )
@@ -38,12 +40,15 @@ def _program_params() -> list[object]:
 
 
 def _interaction_params() -> list[object]:
-    return [
-        pytest.param(case, version, id=f"{case.id}[{version}]")
-        for case in CASES
-        if case.has_interactions
-        for version in VERSIONS
-    ]
+    params: list[object] = []
+    for case in CASES:
+        if not case.has_interactions:
+            continue
+        reason = INTERACTIONS_SKIP.get(case.id)
+        marks = [pytest.mark.skip(reason=reason)] if reason is not None else []
+        for version in VERSIONS:
+            params.append(pytest.param(case, version, id=f"{case.id}[{version}]", marks=marks))
+    return params
 
 
 def _expected(case: Case) -> dict[str, Json]:
@@ -105,9 +110,15 @@ def test_known_gaps_name_real_cases() -> None:
     assert set(XFAIL) <= ids
 
 
-def test_interaction_skip_list_matches_the_fixtures() -> None:
-    """Every case with interactions.json is listed with a reason, and nothing else is."""
-    assert set(INTERACTIONS_SKIP) == {case.id for case in CASES if case.has_interactions}
+def test_interaction_skip_list_names_interaction_cases() -> None:
+    """A skipped level 2 check must name a real case that has interactions.json."""
+    assert set(INTERACTIONS_SKIP) <= {case.id for case in CASES if case.has_interactions}
+
+
+def test_every_interaction_case_runs() -> None:
+    """Level 2 is claimed: no interaction case is skipped (see docs/conformance.md)."""
+    assert not INTERACTIONS_SKIP
+    assert sum(case.has_interactions for case in CASES) == 12
 
 
 @pytest.mark.parametrize(("case", "version"), _program_params())
@@ -122,6 +133,13 @@ def test_program(case: Case, version: LuaVersion) -> None:
 
 @pytest.mark.parametrize(("case", "version"), _interaction_params())
 def test_interactions(case: Case, version: LuaVersion) -> None:
-    """Level 2: replaying interactions.json. Out of scope for this runtime."""
-    assert version in VERSIONS
-    pytest.skip(INTERACTIONS_SKIP.get(case.id, "level 2 interaction check, not listed"))
+    """Level 2: interactions.json replayed against the mounted program (OpenUI.mount)."""
+    spec = cast(dict[str, Json], case.json("interactions.json"))
+    steps = cast(list[Json], spec["interactions"])
+    expected = cast(dict[str, Json], spec["expected"])
+    actual = runtime(version).interact(case.text("input.oui"), steps)
+    problems = compare_interactions(actual, expected)
+    # Mounting changes nothing level 1 sees: the mounted program still matches expected.json.
+    summary = cast(dict[str, Json], actual["summary"])
+    problems.extend(f"mounted: {problem}" for problem in compare(summary, _expected(case)))
+    assert not problems, "\n".join(problems)

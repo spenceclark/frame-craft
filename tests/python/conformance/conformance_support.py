@@ -56,6 +56,68 @@ _INSPECT_LUA: Final = """function(OpenUI)
 end"""
 
 
+# Level 2 (README "Action and form cases"): mounts the program with OpenUI.mount and replays
+# interactions.json through test renderers for Form, Input and Button, like the reference runner
+# (packages/react-lang/src/__tests__/conformance.interactions.test.tsx). Only the test renderers
+# live here; running plans, tools, form state and events is the runtime's job
+# (lua/openui/interact.lua).
+_INTERACT_LUA: Final = """function(OpenUI, options, source, steps)
+    local array, isBinding = OpenUI.array, OpenUI.isBinding
+    local events, calls, problems = array(), array(), array()
+    local tools = {}
+    local function setTool(name, result)
+        tools[name] = function(args)
+            calls[#calls + 1] = { tool = name, args = args }
+            return result
+        end
+    end
+    -- Tool steps before the first user step apply before the program mounts.
+    local i = 1
+    while steps[i] and steps[i].tool ~= nil do
+        setTool(steps[i].tool, steps[i].result)
+        i = i + 1
+    end
+    local session = OpenUI.new({ library = options.library, functions = options.functions })
+    local ui = OpenUI.mount(session, {
+        tools = tools,
+        forms = { Form = "name" },
+        onEvent = function(event) events[#events + 1] = event end,
+    })
+    session:append(source)
+    session:finish()
+    ui:start()
+    local summary = OpenUI.summarize(session:getResult())
+    while steps[i] do
+        local s = steps[i]
+        if s.tool ~= nil then
+            setTool(s.tool, s.result)
+        else
+            local id, text, kind = s.click, nil, "Button"
+            if s.type ~= nil then id, text, kind = s.type[1], s.type[2], "Input" end
+            local node, formName = ui:find(id)
+            if not node or node.type ~= kind then
+                problems[#problems + 1] = "step " .. i .. ": nothing rendered for " .. tostring(id)
+                break
+            end
+            if kind == "Input" then
+                -- A bound $variable takes the plain value; a form field records its componentType.
+                local value = node.props.value
+                if isBinding(value) then
+                    ui:setState(value["$binding"], text)
+                else
+                    ui:setField(formName, "input", node.props.name, text)
+                end
+            else
+                ui:run(node, "action", formName)
+            end
+        end
+        i = i + 1
+    end
+    local state = session:getResult().state
+    return { events = events, calls = calls, problems = problems, state = state, summary = summary }
+end"""
+
+
 @dataclass(frozen=True)
 class Case:
     """One fixture folder."""
@@ -118,6 +180,7 @@ class Runtime:
         spec = registry.load_spec(FIXTURES_DIR / "library.json")
         self.library: Any = self.host.to_lua(registry.normalize(spec))
         self._options: Any = self.host.function(_OPTIONS_LUA, "conformance-options")
+        self._interact: Any = self.host.function(_INTERACT_LUA, "conformance-interact")
         inspect: Any = self.host.function(_INSPECT_LUA, "conformance-inspect")
         self._inspect: Any = inspect(self.host.ns["OpenUI"])
 
@@ -194,6 +257,14 @@ class Runtime:
         text = self.host.call("OpenUI.serialize", result, self.library)
         assert isinstance(text, str)
         return text
+
+    def interact(self, source: str, steps: list[Json]) -> dict[str, Json]:
+        """Level 2: mount ``source``, replay the interactions, return events, calls and state."""
+        out = self.to_json(
+            self._interact(self.host.ns["OpenUI"], self.options(), source, self.host.to_lua(steps))
+        )
+        assert isinstance(out, dict)
+        return out
 
     def validate_rules(self, rules: Json, value: Json) -> bool:
         # Returns (valid, failedRule); lupa hands back a tuple for two return values.
@@ -282,6 +353,47 @@ def compare(actual: dict[str, Json], expected: dict[str, Json]) -> list[str]:
             f"statements differ: expected {expected['statements']!r}, "
             f"actual {actual.get('statements')!r}"
         )
+    return problems
+
+
+def _canonical(value: object) -> str:
+    """JSON text for a deep comparison; dict key order does not matter."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def compare_interactions(actual: dict[str, Json], expected: dict[str, Json]) -> list[str]:
+    """``interactions.json`` ``expected`` against what the runtime did (fixtures README).
+
+    Same rules as the reference runner: each expected event is compared on the keys it lists
+    (``null`` means absent or null), state key by key, and tool calls in order with consecutive
+    identical calls counted once.
+    """
+    problems = [str(p) for p in _as_list(actual.get("problems"))]
+    events = [cast(dict[str, Json], e) for e in _as_list(actual.get("events"))]
+    want_events = [cast(dict[str, Json], e) for e in _as_list(expected.get("events", []))]
+    events_ok = len(events) == len(want_events) and all(
+        _canonical(got.get(key)) == _canonical(value)
+        for want, got in zip(want_events, events, strict=True)
+        for key, value in want.items()
+    )
+    if not events_ok:
+        problems.append(f"events: expected {_canonical(want_events)}, got {_canonical(events)}")
+    state = actual.get("state")
+    state = state if isinstance(state, dict) else {}
+    want_state = expected.get("state", {})
+    assert isinstance(want_state, dict)
+    for key, value in want_state.items():
+        if _canonical(state.get(key)) != _canonical(value):
+            problems.append(f"state {key}: expected {value!r}, got {state.get(key)!r}")
+    if "toolCalls" in expected:
+        calls: list[Json] = []
+        for call in _as_list(actual.get("calls")):
+            if not calls or _canonical(calls[-1]) != _canonical(call):
+                calls.append(call)
+        if _canonical(calls) != _canonical(expected["toolCalls"]):
+            problems.append(
+                f"toolCalls: expected {_canonical(expected['toolCalls'])}, got {_canonical(calls)}"
+            )
     return problems
 
 

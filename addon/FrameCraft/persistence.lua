@@ -4,6 +4,7 @@
 --       schemaVersion = 1,
 --       seq = 12,                              -- load counter, used to age out retired panels
 --       panels = { [id] = { point, x, y, locked, hidden, state = {}, seen = 12 } },
+--       auraLengths = { ["Seal of Fury"] = 30 },   -- seconds, learned when the game showed them
 --   }
 --
 -- Only the game writes this table. Everything read back from disk is validated: a wrong type
@@ -34,7 +35,24 @@ local function finite(v)
 end
 
 local function fresh()
-    return { schemaVersion = Persistence.SCHEMA_VERSION, seq = 0, panels = {} }
+    return { schemaVersion = Persistence.SCHEMA_VERSION, seq = 0, panels = {}, auraLengths = {} }
+end
+
+Persistence.MAX_AURA_LENGTHS = 200
+
+-- Learned buff lengths: name (at most 80 bytes) -> seconds, 0 to a day.
+local function cleanLengths(raw)
+    local out, n = {}, 0
+    if type(raw) ~= "table" then return out end
+    for name, seconds in pairs(raw) do
+        if n >= Persistence.MAX_AURA_LENGTHS then break end
+        if type(name) == "string" and #name >= 1 and #name <= 80 and finite(seconds)
+            and seconds >= 0 and seconds <= 86400 then
+            out[name] = seconds
+            n = n + 1
+        end
+    end
+    return out
 end
 
 local function validId(id)
@@ -156,6 +174,7 @@ function Persistence.validate(raw)
     end
     local db = fresh()
     if finite(raw.seq) and raw.seq >= 0 and raw.seq < 1e12 then db.seq = floor(raw.seq) end
+    db.auraLengths = cleanLengths(raw.auraLengths)
     if type(raw.panels) ~= "table" then
         notes[#notes + 1] = "saved panel settings were corrupted and were reset"
         return db, notes
@@ -190,6 +209,14 @@ function Persistence.load()
         Addon.note("saved", notes[i])
     end
     return db, notes
+end
+
+-- Learned buff lengths, or nil before the SavedVariables have loaded.
+function Persistence.auraLengths()
+    if current == nil then return nil end
+    local db = Persistence.db()
+    if type(db.auraLengths) ~= "table" then db.auraLengths = {} end
+    return db.auraLengths
 end
 
 function Persistence.db()

@@ -52,7 +52,11 @@ T.test("auras count down and hidden names never leave a row without text", funct
     T.eq({ harmful.rows[1].name, harmful.rows[1].stacks }, { "Weakened Soul", 2 })
     W.game.auras.player.HELPFUL[1].name = function() return W.secret() end
     local hidden = d:query("auras", {}).rows[1]
-    T.eq({ hidden.name, hidden.hidden }, { "Aura", true })
+    T.eq({ hidden.name, hidden.hidden }, { "Blessing of Might", false }, "a name seen before is kept")
+    table.insert(W.game.auras.player.HELPFUL, { name = function() return W.secret() end, id = 7294,
+        icon = 135873 })
+    local unseen = d:query("auras", {}).rows[3]
+    T.eq({ unseen.name, unseen.hidden }, { "Aura", true })
     T.eq(d:query("auras", { unit = "nameplate1" }).unit, "player", "only the listed units")
     T.eq(d:query("auras", { unit = "target" }).rows, {})
 end)
